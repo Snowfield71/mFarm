@@ -323,6 +323,22 @@ function resolveItemImageId(itemId: string): string {
 
 /** UI 鍥炬爣 -> 鏂囦欢鍚嶆槧灏?*/
 const UI_ICON_MAP: Record<string, string> = {
+  avatarMotionPose0: "avatar_motion/avatar_motion_sheet",
+  avatarMotionPose1: "avatar_motion/avatar_motion_sheet",
+  avatarMotionPose2: "avatar_motion/avatar_motion_sheet",
+  avatarMotionPose3: "avatar_motion/avatar_motion_sheet",
+  avatarMotionFace1: "avatar_motion/avatar_motion_sheet",
+  avatarMotionFace2: "avatar_motion/avatar_motion_sheet",
+  avatarMotionPose4: "avatar_motion/avatar_motion_sheet",
+  avatarMotionPose5: "avatar_motion/avatar_motion_sheet",
+  avatarMotionSparkle: "avatar_motion/avatar_motion_sheet",
+  avatarMotionPose6: "avatar_motion/avatar_motion_sheet",
+  avatarMotionFace3: "avatar_motion/avatar_motion_sheet",
+  avatarMotionScarf: "avatar_motion/avatar_motion_sheet",
+  avatarMotionOutfit0: "avatar_motion/avatar_motion_sheet",
+  avatarMotionOutfit1: "avatar_motion/avatar_motion_sheet",
+  avatarMotionOutfit2: "avatar_motion/avatar_motion_sheet",
+  avatarMotionOutfit3: "avatar_motion/avatar_motion_sheet",
   gold: "common/currency/icon_gold",
   diamond: "common/currency/icon_diamond",
   bag: "common/navigation/icon_bag",
@@ -606,6 +622,22 @@ const BUILDING_SHEET_FRAMES: Record<string, SheetFrameDefinition> = {
 };
 
 const UI_SHEET_FRAMES: Record<string, SheetFrameDefinition> = {
+  avatarMotionPose0: { x: 0, y: 0, width: 192, height: 192 },
+  avatarMotionPose1: { x: 192, y: 0, width: 192, height: 192 },
+  avatarMotionPose2: { x: 384, y: 0, width: 192, height: 192 },
+  avatarMotionPose3: { x: 576, y: 0, width: 192, height: 192 },
+  avatarMotionFace1: { x: 0, y: 192, width: 192, height: 192 },
+  avatarMotionFace2: { x: 192, y: 192, width: 192, height: 192 },
+  avatarMotionPose4: { x: 384, y: 192, width: 192, height: 192 },
+  avatarMotionPose5: { x: 576, y: 192, width: 192, height: 192 },
+  avatarMotionSparkle: { x: 0, y: 576, width: 192, height: 192 },
+  avatarMotionPose6: { x: 192, y: 576, width: 192, height: 192 },
+  avatarMotionFace3: { x: 576, y: 576, width: 192, height: 192 },
+  avatarMotionScarf: { x: 0, y: 768, width: 192, height: 192 },
+  avatarMotionOutfit0: { x: 0, y: 384, width: 192, height: 192 },
+  avatarMotionOutfit1: { x: 192, y: 384, width: 192, height: 192 },
+  avatarMotionOutfit2: { x: 384, y: 384, width: 192, height: 192 },
+  avatarMotionOutfit3: { x: 576, y: 384, width: 192, height: 192 },
   bagSpring: { x: 0, y: 0, width: 256, height: 256 },
   gearSpring: { x: 256, y: 0, width: 256, height: 256 },
   questSpring: { x: 512, y: 0, width: 256, height: 256 },
@@ -752,7 +784,8 @@ export class ImageCache {
   getUiIconUrl(iconName: string): string {
     const filename = UI_ICON_MAP[iconName] || iconName;
     const url = ServerConfig.getUiImageUrl(filename);
-    return `${url}${url.includes("?") ? "&" : "?"}v=${UI_ASSET_REVISION}`;
+    const revision = filename === "avatar_motion/avatar_motion_sheet" ? "avatar-motion-hud-08" : UI_ASSET_REVISION;
+    return `${url}${url.includes("?") ? "&" : "?"}v=${revision}`;
   }
 
   /** 鍔犺浇 UI 鍥炬爣锛屽甫缂撳瓨鍜屽苟鍙戝幓閲?*/

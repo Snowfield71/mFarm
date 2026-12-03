@@ -17,8 +17,36 @@ import { getPlayerTitle } from "../../../config/TitleConfig";
 import { getSeasonInfo, SEASON_LABELS } from "../../../config/SeasonConfig";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
 
+import { LandSystem } from "../../../systems/LandSystem";
+import { queueAvatarFeedback } from "./MainUIScene";
+
+function bindAvatarFeedback(ui: any, evt: EventManager) {
+  const plant = () => queueAvatarFeedback(ui,"plant");
+  const harvest = (data?: {cropType?:string}) => queueAvatarFeedback(ui,"harvest",data?.cropType);
+  const explicitWellStorage = "storeReadyWellWater" in (LandSystem.getInstance() ?? {});
+  const building = (data?: {buildingId?:string;itemId?:string}) => {
+    if (data?.buildingId !== "well" || !explicitWellStorage) queueAvatarFeedback(ui,"harvest",data?.itemId);
+  };
+  const water = (data?: {itemId?:string}) => queueAvatarFeedback(ui,"harvest",data?.itemId);
+  const craft = () => queueAvatarFeedback(ui,"craft");
+  const reward = () => queueAvatarFeedback(ui,"reward");
+  const signIn = (data?: {reward?:unknown}) => { if(data?.reward) reward(); };
+  const level = () => queueAvatarFeedback(ui,"level");
+  const subscriptions = [
+    ["cropPlanted",plant], ["flowerHousePlanted",plant],
+    ["cropHarvested", harvest], ["buildingCollected",building], ["wellWaterStored",water],
+    ["craftCompleted",craft], ["taskRewardClaimed",reward], ["achievementClaimed",reward],
+    ["dailySignInChanged",signIn], ["levelUp",level],
+  ] as const;
+  for (const [name,fn] of subscriptions) evt.on(name,fn);
+  ui.node.once(Node.EventType.NODE_DESTROYED,()=>{
+    for (const [name,fn] of subscriptions) evt.off(name,fn);
+  });
+}
+
 export function bindEvents(ui: any) {
   const evt = EventManager.getInstance();
+  bindAvatarFeedback(ui,evt);
   evt.on("goldChanged", () => ui.refreshTopBar());
   evt.on("diamondChanged", () => ui.refreshTopBar());
   evt.on("experienceChanged", () => ui.refreshTopBar());

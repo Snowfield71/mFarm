@@ -698,6 +698,7 @@ export class LandSystem extends Component {
         flowerSlot.flowerId = flowerId;
         flowerSlot.plantedTime = Date.now();
         slot.buildingReadyNotified = false;
+        EventManager.getInstance().emit('flowerHousePlanted', { buildingSlotId, flowerSlotId, flowerId });
         EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
         return true;
     }

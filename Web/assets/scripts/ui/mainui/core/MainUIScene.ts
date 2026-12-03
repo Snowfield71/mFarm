@@ -20,6 +20,170 @@ import { getSeasonInfo, SEASON_LABELS, Season } from "../../../config/SeasonConf
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
 
+const SEASONS: Season[] = ["spring", "summer", "autumn", "winter"];
+const PALETTE = new Color(99, 63, 39);
+type ReactionFrame = readonly [number, number, number, number?, boolean?];
+export type AvatarFeedback = "plant" | "harvest" | "craft" | "reward" | "level";
+const REACTIONS: Record<AvatarFeedback, {title: string; rank: number; frames: readonly ReactionFrame[]}> = {
+  plant: { title:"种植完成", rank:0, frames:[[0,1,.09],[0,3,.24],[0,0,.15]] },
+  harvest: { title:"收获完成", rank:1, frames:[[0,1,.12],[6,1,.19],[6,1,.37],[0,1,.12]] },
+  craft: { title:"合成完成", rank:2, frames:[[1,1,.11],[4,1,.12,1,true],[4,1,.32,0,true],[1,1,.12]] },
+  reward: { title:"奖励已领取", rank:3, frames:[[0,1,.09],[5,2,.14,3,true],[5,2,.31,0,true],[0,1,.11]] },
+  level: { title:"升级啦", rank:4, frames:[[0,1,.09],[5,2,.13,5,true],[5,2,.14,1,true],[5,2,.12,4,true],[5,2,.30,0,true],[0,1,.13]] },
+};
+const AVATAR_SPARKLE = { x: -.4, y: .22, size: .18 };
+const AVATAR_HOLD_ITEM = { x: 0, y: -.215, size: .205 };
+type Art = { body: Node; face: Node; outfit: Node; scarf: Node; size: number; star?: Node; heldItem?: Node; heldItemId?: string; baseY?: number; dy?: number; pose?: number; expression?: number; season?: Season };
+type FeedbackRequest = { kind: AvatarFeedback; itemId?: string };
+type Avatar = { art: Art; season: Season;
+  pending?: FeedbackRequest; playing?: AvatarFeedback; badge?: {root: Node; art: Art; label: Label} };
+const avatars = new WeakMap<Node, Avatar>();
+
+function child(parent: Node, name: string, x: number, y: number, w: number, h: number) {
+  const node = new Node(name);
+  node.setPosition(x, y);
+  node.addComponent(UITransform).setContentSize(w, h);
+  parent.addChild(node);
+  return node;
+}
+
+function makeArt(root: Node, size: number): Art {
+  const body = root;
+  const face = child(root, "AvatarExpression", 0, 0, size, size);
+  const outfit = child(root, "AvatarOutfit", 0, 0, size, size);
+  const scarf = child(root, "AvatarScarf", 0, 0, size, size);
+  scarf.active = false;
+  return { body, face, outfit, scarf, size };
+}
+
+function paint(ui: any, art: Art, season: Season, pose: number, expression: number) {
+  if (art.pose !== pose) {
+    art.pose = pose;
+    ui.applyUiIcon("avatarMotionPose" + pose, art.body);
+  }
+  if (art.season !== season) {
+    art.season = season;
+    ui.applyUiIcon("avatarMotionOutfit" + SEASONS.indexOf(season), art.outfit);
+    art.scarf.active = season === "winter";
+    if (art.scarf.active) ui.applyUiIcon("avatarMotionScarf", art.scarf);
+  }
+  if (art.expression !== expression) {
+    art.expression = expression;
+    art.face.active = expression !== 0;
+    if (expression) ui.applyUiIcon("avatarMotionFace" + expression, art.face);
+  }
+}
+
+function paintViews(ui: any, state: Avatar, pose: number, expression: number) {
+  paint(ui, state.art, state.season, pose, expression);
+}
+
+function showHeldItem(ui: any, art: Art, itemId?: string) {
+  if (itemId && itemId !== art.heldItemId) {
+    art.heldItem?.destroy();
+    const {x,y,size}=AVATAR_HOLD_ITEM;
+    const icon: Node=ui.createItemIcon(itemId,size*art.size,true);
+    icon.name="AvatarHeldItem";
+    icon.setPosition(x*art.size,y*art.size);
+    art.body.addChild(icon);
+    art.heldItem=icon;
+    art.heldItemId=itemId;
+  }
+  if(art.heldItem && art.heldItem.active!==!!itemId) art.heldItem.active=!!itemId;
+}
+
+function playReaction(ui: any, state: Avatar, kind: AvatarFeedback, itemId?:string) {
+  const reaction = REACTIONS[kind];
+  Tween.stopAllByTarget(state.art.body);
+  const present = (pose: number, expression: number, dy: number, glitter: boolean) => {
+    if(pose===6 && !itemId) pose=0;
+    paintViews(ui, state, pose, expression);
+    const badge = state.badge?.root.active ? state.badge?.art : undefined;
+    if (badge) paint(ui, badge, state.season, pose, expression);
+    for (const art of [state.art,badge]) {
+      if (!art?.body.isValid) continue;
+      showHeldItem(ui,art,pose===6 ? itemId : undefined);
+      if (dy !== (art.dy ?? 0)) {
+        art.baseY ??= art.body.position.y;
+        art.dy = dy;
+        art.body.setPosition(art.body.position.x, art.baseY + dy);
+      }
+      if (glitter && !art.star) {
+        const {x,y,size}=AVATAR_SPARKLE;
+        art.star = child(art.body,"AvatarFeedbackSparkle",x*art.size,y*art.size,size*art.size,size*art.size);
+        ui.applyUiIcon("avatarMotionSparkle",art.star);
+      }
+      if (art.star && art.star.active !== glitter) art.star.active = glitter;
+    }
+  };
+  const animation=tween(state.art.body).bindNodeState(true);
+  for(const [pose, face, seconds, dy=0, star=false] of reaction.frames) {
+    animation.call(()=>present(pose,face,dy,star)).delay(seconds);
+  }
+  animation.call(()=>{
+    present(0,0,0,false);
+    if(state.badge?.art.heldItem) state.badge.art.heldItem.active=false;
+    if(state.badge?.root.isValid) state.badge.root.active=false;
+    state.playing=undefined;
+  }).start();
+}
+
+function showFeedbackBadge(ui: any,state: Avatar,kind: AvatarFeedback) {
+  const covered=ui.dialogRoot?.active || Object.keys(ui.panels ?? {}).some(key=>ui.panels[key]?.active);
+  if(!covered) {
+    if(state.badge?.root.isValid) state.badge.root.active=false;
+    return;
+  }
+  if(!state.badge?.root.isValid) {
+    const root=child(ui.node,"AvatarFeedbackBadge",0,0,110,48);
+    fillRoundRect(root,110,48,12,new Color(255,237,199));
+    strokeRoundRect(root,110,48,12,new Color(140,90,51),1.2);
+    const label: Node=ui.makeLabel("",12,PALETTE,true,21,0,64,22);
+    root.addChild(label);
+    state.badge={root,art:makeArt(child(root,"AvatarFeedbackPortrait",-33,0,43,43),43),label:label.getComponent(Label)!};
+  }
+  const {root,label}=state.badge;
+  root.setPosition(-115,view.getVisibleSize().height/2-33);
+  root.setSiblingIndex(ui.node.children.length-1);
+  label.string=REACTIONS[kind].title;
+  root.active=true;
+}
+
+export function queueAvatarFeedback(ui: any,kind: AvatarFeedback,itemId?:string) {
+  const image=ui.topBar?.getChildByName("Avatar")?.getChildByName("AvatarImage");
+  const state=image && avatars.get(image);
+  if(!state || !image.isValid) return;
+  if(state.playing && REACTIONS[kind].rank<=REACTIONS[state.playing].rank) return;
+  const alreadyQueued=!!state.pending;
+  if(!state.pending || REACTIONS[kind].rank>REACTIONS[state.pending.kind].rank ||
+      (kind==="harvest" && state.pending.kind==="harvest" && !state.pending.itemId && itemId)) {
+    state.pending={kind,itemId};
+  }
+  if(alreadyQueued) return;
+  ui.scheduleOnce(()=>{
+    const next=state.pending;
+    state.pending=undefined;
+    if(!next || !image.isValid) return;
+    state.playing=next.kind;
+    showFeedbackBadge(ui,state,next.kind);
+    playReaction(ui,state,next.kind,next.itemId);
+  },.12);
+}
+
+function mountAvatarMotion(ui: any, image: Node, season: Season) {
+  const state: Avatar = { art: makeArt(image, 88), season };
+  avatars.set(image, state);
+  paintViews(ui, state, 0, 0);
+}
+
+function updateAvatarMotionSeason(ui: any, image: Node, season: Season): boolean {
+  const state = avatars.get(image);
+  if (!state) return false;
+  state.season = season;
+  paintViews(ui, state, state.art.pose ?? 0, state.art.expression ?? 0);
+  return true;
+}
+
 function getSeasonBackgroundIcon(world: "farm" | "pasture", season: Season): string {
   const backgrounds: Record<Season, { farm: string; pasture: string }> = {
     spring: { farm: "bgFarmSkyHills", pasture: "bgPastureFence" },
@@ -52,7 +216,9 @@ function applySeasonCharacterAndNavArt(ui: any, season: Season) {
   const avatarImage = ui.topBar
     ?.getChildByName("Avatar")
     ?.getChildByName("AvatarImage");
-  if (avatarImage) ui.applyUiIcon(getSeasonAvatarIcon(season), avatarImage);
+  if (avatarImage && !updateAvatarMotionSeason(ui, avatarImage, season)) {
+    ui.applyUiIcon(getSeasonAvatarIcon(season), avatarImage);
+  }
 
   const nav = ui.node?.getChildByName("BottomNav");
   const icons: Array<[string, "bag" | "gear" | "quest" | "catalog"]> = [
@@ -341,9 +507,9 @@ export function createTopBar(ui: any) {
   avatarImage.addComponent(UITransform).setContentSize(88, 88);
   avatarImage.addComponent(UIOpacity).opacity = 248;
   avatarImage.setPosition(0, -12);
-  ui.applyUiIcon(getSeasonAvatarIcon(getSeasonInfo().season), avatarImage);
   avatar.addChild(avatarImage);
   ui.topBar.addChild(avatar);
+  mountAvatarMotion(ui, avatarImage, getSeasonInfo().season);
 
   const achievementEntry = new Node("AchievementEntry");
   achievementEntry.addComponent(UITransform).setContentSize(80, 80);

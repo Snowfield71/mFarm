@@ -903,6 +903,7 @@ export class GameManager extends Component {
         );
         this.syncLegacyDailyTaskState();
         this.eventManager.emit('taskChanged', id);
+        this.eventManager.emit('taskRewardClaimed', { id });
         if (task.category === 'daily') this.eventManager.emit('dailyQuestChanged', id);
         this.requestSave();
         return true;
