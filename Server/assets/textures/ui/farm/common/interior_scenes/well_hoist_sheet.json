@@ -1,0 +1,132 @@
+{
+  "image": "well_hoist_sheet.png",
+  "size": {
+    "width": 338,
+    "height": 281
+  },
+  "frames": {
+    "wellRopeFrame0": {
+      "x": 0,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame1": {
+      "x": 26,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame2": {
+      "x": 52,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame3": {
+      "x": 78,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame4": {
+      "x": 104,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame5": {
+      "x": 130,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame6": {
+      "x": 156,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame7": {
+      "x": 182,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame8": {
+      "x": 208,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame9": {
+      "x": 234,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame10": {
+      "x": 260,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame11": {
+      "x": 286,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame12": {
+      "x": 312,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellHoistBucket": {
+      "x": 201,
+      "y": 183,
+      "width": 92,
+      "height": 98
+    }
+  },
+  "rope": {
+    "top": 560,
+    "centerX": 323,
+    "tipYs": [
+      738,
+      728,
+      718,
+      708,
+      698,
+      688,
+      678,
+      668,
+      658,
+      648,
+      638,
+      628,
+      618
+    ]
+  },
+  "bucket": {
+    "attachmentEdge": "topCenter",
+    "roomCenterX": 323,
+    "ropeOverlap": 3
+  },
+  "crank": {
+    "axisCenter": [
+      582,
+      524
+    ],
+    "axleCenter": [
+      565,
+      524
+    ],
+    "gripCenterX": 642,
+    "verticalThrow": 60,
+    "handleAngleDegrees": 0,
+    "armHeight": 40,
+    "poseSheet": "well_crank_poses.png"
+  }
+}

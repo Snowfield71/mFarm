@@ -16,6 +16,7 @@ import {
   tween,
   view,
 } from "cc";
+import { setTextButtonVisual, type TextButtonSkin } from "../../utils/UIWidgetFactory";
 import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
@@ -203,7 +204,7 @@ export function renderTitlePanel(ui: any) {
       unlocked ? new Color(155, 105, 68) : new Color(145, 136, 123),
       false,
       -122,
-      -14,
+      -6,
       165,
       19,
     );
@@ -219,7 +220,7 @@ export function renderTitlePanel(ui: any) {
       unlocked ? new Color(74, 143, 67) : new Color(145, 136, 123),
       true,
       -122,
-      -29,
+      -23,
       190,
       15,
     );
@@ -227,9 +228,8 @@ export function renderTitlePanel(ui: any) {
     bonus.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
     row.addChild(bonus);
     const status = new Node("TitleStatusVisual");
-    status.addComponent(UITransform).setContentSize(78, 78);
     status.setPosition(90, 0);
-    ui.applyUiIcon(unlocked ? "titleUnlocked" : "titleLocked", status);
+    setTextButtonVisual(ui, status, unlocked ? "confirm" : "neutral", unlocked ? "已解锁" : "未解锁", 68, 33, 13);
     row.addChild(status);
     row.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
       event?.stopPropagation?.();
@@ -266,14 +266,14 @@ export function renderTitlePanel(ui: any) {
 
   const makeImageAction = (
     name: string,
-    icon: string,
+    skin: TextButtonSkin,
+    text: string,
     x: number,
     onTap: () => void,
   ) => {
     const art = new Node(`${name}Art`);
-    art.addComponent(UITransform).setContentSize(96, 96);
     art.setPosition(x, -149);
-    ui.applyUiIcon(icon, art);
+    setTextButtonVisual(ui, art, skin, text, 80, 40, 16);
     frame.addChild(art);
     const hit = new Node(name);
     hit.addComponent(UITransform).setContentSize(88, 40);
@@ -288,7 +288,7 @@ export function renderTitlePanel(ui: any) {
     });
     frame.addChild(hit);
   };
-  makeImageAction("EquipTitle", "btnTitleEquip", -52, () => {
+  makeImageAction("EquipTitle", "rose", "佩戴", -52, () => {
     if (
       !ui.titleDialogSelectedId ||
       !gm.equipPlayerTitle(ui.titleDialogSelectedId)
@@ -299,7 +299,7 @@ export function renderTitlePanel(ui: any) {
     ui.toast("称号佩戴成功");
     ui.closePanelWithAnimation(panel);
   });
-  makeImageAction("UnequipTitle", "btnTitleUnequip", 52, () => {
+  makeImageAction("UnequipTitle", "amber", "卸下", 52, () => {
     gm.unequipPlayerTitle();
     ui.toast("已卸下称号");
     refreshTitleItemVisuals(ui, content);
@@ -332,7 +332,7 @@ export function updateTitleItemVisual(ui: any, row: Node, selected: boolean) {
   );
   const status = row.getChildByName("TitleStatusVisual");
   if (status) {
-    ui.applyUiIcon(unlocked ? "titleUnlocked" : "titleLocked", status);
+    setTextButtonVisual(ui, status, unlocked ? "confirm" : "neutral", unlocked ? "已解锁" : "未解锁", 68, 33, 13);
   }
 }
 
@@ -653,8 +653,7 @@ export function drawMarketplaceGrid(
     buy.setPosition(0, -49);
     if (unlocked) {
       const visual = new Node("MarketplaceBuyImage");
-      visual.addComponent(UITransform).setContentSize(80, 80);
-      ui.applyUiIcon("btnBuy", visual);
+      setTextButtonVisual(ui, visual, "rose", "购买", 66, 34, 15);
       buy.addChild(visual);
       bindCatalogPressFeedback(buy, visual);
     } else {
@@ -938,6 +937,7 @@ export function getSeedBuyPrice(_ui: any, crop: ItemDef): number {
   const fixedPrices: Record<string, number> = {
     speedTicket: 120,
     cropSpeedTicket: 100,
+    pastureSpeedTicket: 100,
     doubleHarvestCard: 280,
     goldBoostCard: 280,
     universalSeed: 180,
@@ -961,6 +961,10 @@ export function useInventoryTool(ui: any, slotIndex: number) {
         ? "请在制作队列中选择加速"
         : "开始合成后可在制作队列中使用合成加速券",
     );
+    return;
+  }
+  if (item.id === "pastureSpeedTicket") {
+    ui.toast("请在牛棚、鸡舍、蜂窝或水井的生产加速面板使用牧场加速券");
     return;
   }
   if (item.id === "cropSpeedTicket") {

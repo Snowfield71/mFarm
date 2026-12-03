@@ -12,12 +12,15 @@ import { EventManager } from "../../../core/EventManager";
 import { CraftSystem } from "../../../systems/CraftSystem";
 import { CurrencySystem } from "../../../systems/CurrencySystem";
 import type { InventorySlotSwap } from "../../../systems/InventorySystem";
+import { LandSystem, type WellWaterStored } from "../../../systems/LandSystem";
+import { ownsUtilityWellSlot, presentUtilityWellWater } from "../rooms/MainUIUtilityRooms";
 import { drawCatalogStyleProgress } from "../../utils/UIDraw";
 import { getPlayerTitle } from "../../../config/TitleConfig";
 import { getSeasonInfo, SEASON_LABELS } from "../../../config/SeasonConfig";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
 
-import { LandSystem } from "../../../systems/LandSystem";
+import { refreshPastureProductionMarker } from "../farm/MainUILandView";
+import { updatePastureCollectAllButton } from "../farm/MainUILandActions";
 import { queueAvatarFeedback } from "./MainUIScene";
 
 function bindAvatarFeedback(ui: any, evt: EventManager) {
@@ -119,14 +122,35 @@ export function bindEvents(ui: any) {
     }
     ui.refreshLandBlock(data.blockId, true);
   });
-  evt.on("buildingReady", (data: any) => {
-    ui.refreshPastureSlot(data.slotId);
-    if (ui.activeLivestockBuildingSlotId === data.slotId) {
-      ui.refreshLivestockDialog();
-    }
+  evt.on("wellWaterStored", (reward: WellWaterStored) => {
+    if (presentUtilityWellWater(ui, reward) || ui.activeWorld !== "pasture") return;
+    const tile = ui.pastureTiles.find((node: Node) => node.name === `Pasture_${reward.slotId}`);
+    if (tile?.isValid) animateItemToInventory(ui, reward.itemId, reward.count, tile.worldPosition.clone());
   });
+  // One exterior update per changed building, and one button update per frame,
+  // even when several animals in the same building are collected together.
+  const dirtyProductionSlots = new Set<number>();
+  function queueProductionRefresh(data?: { slotId: number }) {
+    if (!data || !Number.isInteger(data.slotId)) return;
+    if (dirtyProductionSlots.size === 0) ui.scheduleOnce(flushProductionRefresh, 0);
+    dirtyProductionSlots.add(data.slotId);
+  }
+  function flushProductionRefresh() {
+    const changed = [...dirtyProductionSlots];
+    dirtyProductionSlots.clear();
+    const productionDialog = ui.dialogRoot?.getChildByName("ProductionSceneDialog");
+    for (const slotId of changed) {
+      if (ownsUtilityWellSlot(ui, slotId) ||
+          (productionDialog?.isValid && ui.activeProductionBuildingSlotId === slotId)) continue;
+      refreshPastureProductionMarker(ui, slotId);
+      if (ui.activeLivestockBuildingSlotId === slotId) ui.refreshLivestockDialog();
+    }
+    updatePastureCollectAllButton(ui);
+  }
+  evt.on("buildingReady", queueProductionRefresh);
+  evt.on("pastureProductionChanged", queueProductionRefresh);
   evt.on("pastureSlotChanged", (data: any) => {
-    if (!Number.isInteger(data?.slotId)) return;
+    if (!Number.isInteger(data?.slotId) || ownsUtilityWellSlot(ui, data.slotId)) return;
     const activeDialog = ui.dialogRoot?.getChildByName("ProductionSceneDialog");
     // Flower-house pot mutations already patch their live room slot. Defer the
     // covered exterior building tile until the room closes so the modal and

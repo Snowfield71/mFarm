@@ -9,25 +9,28 @@ import {
   interiorSourceXToDialog,
   interiorSourceYToDialog,
 } from "../farm/MainUILandShared";
-import { drawBarnActionButtonSurface, productionRatio } from "./MainUIRoomControls";
+import { drawBarnActionButtonSurface, drawLivestockPortrait, drawLivestockStatusCard, drawLivestockTimeChip, LIVESTOCK_HUD, productionRatio } from "./MainUIRoomControls";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
+import { showPastureProductionSpeedUp } from "../farm/MainUICropSpeedUp";
 
+// Measured from the approved 752 × 1359 composition. Slot order and IDs stay unchanged.
 const COWS = [
-  { name: "哞哞", icon: "barnCowMoo", portrait: "barnCowMooPortrait", x: 168, headX: 236, mouthX: 250 },
-  { name: "哒哒", icon: "barnCowDa", portrait: "barnCowDaPortrait", x: 584, headX: 514, mouthX: 503 },
+  { name: "哞哞", icon: "barnCowMoo", portrait: "barnCowMooPortrait", x: 168, headX: 234, mouthX: 256, mouthY: 710 },
+  { name: "哒哒", icon: "barnCowDa", portrait: "barnCowDaPortrait", x: 584, headX: 521, mouthX: 491, mouthY: 710 },
 ] as const;
 const SOURCE_W = 248;
 const SOURCE_H = 242;
-const SOURCE_Y = 722;
-const MOUTH_SOURCE_Y = 707;
+const SOURCE_Y = 703; // 242 px sprites have a shared hoof line at source y = 816.
+const COW_HOTSPOT_Y = 720;
+const COW_POINTER_Y = 582;
 const MILK_ICON_X = -20;
 // Measured inscribed rectangle of this barn's cream panel, in source pixels.
 const BARN_HUD_SAFE = { left: 65, top: 1060, right: 687, bottom: 1300 } as const;
 const CARD_W = 124;
-const CARD_H = 35;
+const CARD_H = LIVESTOCK_HUD.cardHeight;
 const BAR_W = 81;
-const ACTION_W = 60;
-const ACTION_H = 32;
+const ACTION_W = LIVESTOCK_HUD.actionWidth;
+const ACTION_H = LIVESTOCK_HUD.actionHeight;
 const ACTION_ICON_X = -15;
 const TEXT = new Color(93, 52, 30);
 const MUTED = new Color(156, 111, 69);
@@ -58,9 +61,7 @@ type CowView = {
 type CowGroomEffects = { dirt: Node; brush: Node; shine: Node };
 type ActionView = {
   surface: Node;
-  icon: Node;
   highlighted?: boolean;
-  wiggling?: boolean;
 };
 type BarnState = {
   ui: any;
@@ -176,7 +177,7 @@ function playCowGroomEffects(effect: CowGroomEffects) {
 
 function makeCowDetail(ui: any, hud: Node, id: number, x: number): CowDetail {
   // The tags sit directly beneath their own cow, not in a shared selection row.
-  const detail = createNode(hud, `BarnCowDetail_${id}`, CARD_W, 16, x, 3);
+  const detail = createNode(hud, `BarnCowDetail_${id}`, CARD_W, 16, x, LIVESTOCK_HUD.detailY);
   const timeChip = createNode(detail, "CowTimeChip", 59, 15, -30, 0);
   const clock = createNode(timeChip, "CowClockIcon", 10, 10, -20, 0);
   paintOval(clock, 5, 5, new Color(255, 248, 221), new Color(175, 116, 56));
@@ -220,8 +221,7 @@ function updateCowDetail(detail: CowDetail, production: CowProduction) {
     detail.wasReady = ready;
     detail.clock.active = !ready;
     detail.milk.active = ready;
-    fillRoundRect(detail.timeChip, 59, 15, 7, ready ? new Color(255, 222, 144) : new Color(251, 232, 184));
-    strokeRoundRect(detail.timeChip, 59, 15, 7, ready ? new Color(185, 113, 43) : new Color(199, 151, 92), ready ? 1.15 : 0.8);
+    drawLivestockTimeChip(detail.timeChip, 59, ready);
     detail.value.color = ready ? MILK_READY : TEXT;
   }
   const remaining = Math.max(0, Math.ceil(production?.remaining ?? 0));
@@ -273,21 +273,6 @@ function paintBarnAction(view: ActionView, highlighted: boolean) {
   drawBarnActionButtonSurface(view.surface, ACTION_W, ACTION_H, highlighted);
 }
 
-function updateBarnMilkActionWiggle(view: ActionView, ready: boolean) {
-  if (view.wiggling === ready) return;
-  view.wiggling = ready;
-  const { icon } = view;
-  Tween.stopAllByTarget(icon);
-  icon.setPosition(ACTION_ICON_X, 0);
-  if (!ready) return;
-  const swing = tween(icon)
-    .to(0.16, { position: new Vec3(ACTION_ICON_X - 2.6, 0, 0) }, { easing: "sineOut" })
-    .to(0.28, { position: new Vec3(ACTION_ICON_X + 2.6, 0, 0) }, { easing: "sineInOut" })
-    .to(0.16, { position: new Vec3(ACTION_ICON_X, 0, 0) }, { easing: "sineOut" })
-    .delay(0.5);
-  tween(icon).bindNodeState(true).repeatForever(swing).start();
-}
-
 function isCurrent(dialog: Node, room: BarnState) {
   return dialog.isValid && !(dialog as any).__closing &&
     room.ui.activeLivestockBuildingSlotId === room.buildingSlotId &&
@@ -306,6 +291,9 @@ export function mountBarnRoom(
 ) {
   // Draw in this order. Foreground is artwork only and must not claim touches.
   const actors = createNode(dialog, "BarnActors", FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
+  // Walls bound the outside; the rear crossbars sit behind each cow.
+  const rearFence = createNode(actors, "BarnRearFence", FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
+  ui.applyUiIcon("barnRearFence", rearFence);
   COWS.forEach((cow, id) => {
     const actor = createNode(actors, `BarnCowActor_${id}`,
       SOURCE_W * FARM_BUILDING_DIALOG_WIDTH / 752, SOURCE_H * FARM_BUILDING_DIALOG_HEIGHT / 1359,
@@ -317,7 +305,7 @@ export function mountBarnRoom(
   const feedLayer = createNode(actors, "BarnFeedFlights", FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
   const mouthAnchors = COWS.map((cow, id) => createNode(
     feedLayer, `BarnCowMouth_${id}`, 1, 1,
-    interiorSourceXToDialog(cow.mouthX), interiorSourceYToDialog(MOUTH_SOURCE_Y),
+    interiorSourceXToDialog(cow.mouthX), interiorSourceYToDialog(cow.mouthY),
   ));
   const foreground = createNode(dialog, "BarnForegroundOccluders", FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
   ui.applyUiIcon("barnForegroundFence", foreground);
@@ -325,7 +313,7 @@ export function mountBarnRoom(
   const interactions = createNode(dialog, "BarnInteractions", FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
   COWS.forEach((cow, id) => {
     const hotspot = createNode(interactions, `BarnCowHotspot_${id}`, 112, 91,
-      interiorSourceXToDialog(cow.x), interiorSourceYToDialog(700));
+      interiorSourceXToDialog(cow.x), interiorSourceYToDialog(COW_HOTSPOT_Y));
     onTap(hotspot, () => selectCow(id));
   });
   const pointer = createNode(interactions, "BarnSelectedCowPointer", 27, 35);
@@ -342,9 +330,9 @@ export function mountBarnRoom(
   const right = interiorSourceXToDialog(BARN_HUD_SAFE.right);
   const top = interiorSourceYToDialog(BARN_HUD_SAFE.top);
   const bottom = interiorSourceYToDialog(BARN_HUD_SAFE.bottom);
-  const hud = createNode(dialog, "BarnHUD", right - left, top - bottom, (left + right) / 2, (top + bottom) / 2);
+  const hud = createNode(dialog, "BarnHUD", right - left, top - bottom, (left + right) / 2, LIVESTOCK_HUD.y);
   const views = COWS.map((cow, id) => {
-    const card = createNode(hud, `BarnCowStatus_${id}`, CARD_W, CARD_H, id === 0 ? -65 : 65, 30);
+    const card = createNode(hud, `BarnCowStatus_${id}`, CARD_W, CARD_H, id === 0 ? -65 : 65, LIVESTOCK_HUD.cardY);
     const medallion = createNode(card, "PortraitMedallion", 26, 26, -45, 0);
     const portrait = createNode(medallion, "CowPortrait", 22, 21);
     ui.applyUiIcon(cow.portrait, portrait);
@@ -365,6 +353,20 @@ export function mountBarnRoom(
     const fill = createNode(track, "ProgressFill", BAR_W, 4);
     onTap(card, () => selectCow(id));
     const detail = makeCowDetail(ui, hud, id, card.position.x);
+    bindTaskStylePressFeedback(detail.timeChip);
+    onTap(detail.timeChip, () => {
+      if (!isCurrent(dialog, room)) return;
+      const land = LandSystem.getInstance();
+      const progress = () => land.getLivestockSpeedUpProgress(buildingSlotId, id);
+      if (progress() === null) return;
+      showPastureProductionSpeedUp(ui, {
+        title: "加速产奶 · " + cow.name,
+        progress: () => (progress() ?? 1) * 100,
+        complete: () => isCurrent(dialog, room) && land.finishLivestockProduction(buildingSlotId, id),
+        refresh: () => { refreshBarnRoom(dialog); },
+        successText: "牛奶已备好，请手动挤奶",
+      });
+    });
     return { card, medallion, cleanMark, grooming: grooming[id], badge, status, fill, detail };
   });
   const set = lastSelections.get(ui) || new Map<number, number>();
@@ -376,7 +378,6 @@ export function mountBarnRoom(
   rooms.set(dialog, room);
   const stopRoomLoops = () => {
     float.stop();
-    if (room.milkAction) updateBarnMilkActionWiggle(room.milkAction, false);
   };
   dialog.on(Node.EventType.PARENT_CHANGED, () => {
     if (!dialog.parent) stopRoomLoops();
@@ -387,10 +388,10 @@ export function mountBarnRoom(
     name: string, label: string, iconKey: string,
     x: number, callback: () => void,
   ) => {
-    const n = createNode(hud, name, ACTION_W, ACTION_H, x, -28);
+    const n = createNode(hud, name, ACTION_W, ACTION_H, x, LIVESTOCK_HUD.actionY);
     const surface = createNode(n, "ActionSurface", ACTION_W, ACTION_H);
     const icon = createNode(surface, "ActionIcon", 22, 22, ACTION_ICON_X, 0);
-    const view: ActionView = { surface, icon };
+    const view: ActionView = { surface };
     paintBarnAction(view, false);
     ui.applyUiIcon(iconKey, icon);
     makeLabel(ui, surface, label, 11, 10, 0, 30, 17);
@@ -504,7 +505,7 @@ export function refreshBarnRoom(dialog: Node): boolean {
   if (!isCurrent(dialog, room)) return true;
   const selected = COWS[room.selected];
   const targetX = interiorSourceXToDialog(selected.headX);
-  const targetY = interiorSourceYToDialog(564);
+  const targetY = interiorSourceYToDialog(COW_POINTER_Y);
   if (room.pointer.position.x !== targetX || room.pointer.position.y !== targetY) {
     room.pointer.setPosition(targetX, targetY);
   }
@@ -522,9 +523,8 @@ export function refreshBarnRoom(dialog: Node): boolean {
     const key = `${Number(active)}/${Number(!!p?.ready)}`;
     if (view.key !== key) {
       view.key = key;
-      fillRoundRect(view.card, CARD_W, CARD_H, 8, active ? new Color(255, 227, 159) : new Color(255, 247, 222));
-      strokeRoundRect(view.card, CARD_W, CARD_H, 8, active ? new Color(179, 108, 48) : new Color(201, 163, 112), active ? 1.65 : 1);
-      paintOval(view.medallion, 13, 13, active ? new Color(241, 191, 103) : new Color(239, 216, 166), active ? new Color(185, 125, 65) : new Color(207, 173, 118));
+      drawLivestockStatusCard(view.card, CARD_W, active ? "selected" : "idle");
+      drawLivestockPortrait(view.medallion, active);
       fillRoundRect(view.badge, 43, 14, 7, p?.ready ? new Color(250, 206, 113) : new Color(234, 235, 190));
       view.status.string = p?.ready ? "可收牛奶" : "产奶中";
       view.status.color = p?.ready ? MILK_READY : MUTED;
@@ -541,9 +541,8 @@ export function refreshBarnRoom(dialog: Node): boolean {
   });
   const p = selectedProduction as CowProduction;
   if (room.milkAction) {
-    paintBarnAction(room.milkAction, !!p?.ready);
     // The single-milk button acts on the selected cow, not any ready cow.
-    updateBarnMilkActionWiggle(room.milkAction, !!p?.ready);
+    paintBarnAction(room.milkAction, !!p?.ready);
   }
   if (room.collectAction) paintBarnAction(room.collectAction, anyReady);
   if (room.groomAction) paintBarnAction(room.groomAction, !!p?.cleanedThisCycle);

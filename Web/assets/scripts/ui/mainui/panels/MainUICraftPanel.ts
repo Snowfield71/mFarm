@@ -16,6 +16,7 @@ import {
   tween,
   view,
 } from "cc";
+import { setTextButtonVisual } from "../../utils/UIWidgetFactory";
 import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
@@ -782,8 +783,7 @@ export function createCraftActionButton(
   button.addComponent(UITransform).setContentSize(buttonW, buttonH);
   button.setPosition(x, y);
   const visual = new Node("CraftActionVisual");
-  visual.addComponent(UITransform).setContentSize(112, 112);
-  ui.applyUiIcon("btnCraft", visual);
+  setTextButtonVisual(ui, visual, "rose", "合成", 89, 44, 17);
   button.addChild(visual);
   bindCatalogPressFeedback(button, visual);
   button

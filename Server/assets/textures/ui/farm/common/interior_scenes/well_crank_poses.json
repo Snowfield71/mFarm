@@ -1,0 +1,93 @@
+{
+  "image": "well_crank_poses.png",
+  "roomRect": {
+    "x": 536,
+    "y": 427,
+    "width": 166,
+    "height": 184
+  },
+  "axis": [
+    582,
+    524
+  ],
+  "frames": {
+    "wellCrankPose0": {
+      "x": 0,
+      "y": 0,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose1": {
+      "x": 166,
+      "y": 0,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose2": {
+      "x": 332,
+      "y": 0,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose3": {
+      "x": 498,
+      "y": 0,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose4": {
+      "x": 0,
+      "y": 184,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose5": {
+      "x": 166,
+      "y": 184,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose6": {
+      "x": 332,
+      "y": 184,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose7": {
+      "x": 498,
+      "y": 184,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose8": {
+      "x": 0,
+      "y": 368,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose9": {
+      "x": 166,
+      "y": 368,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose10": {
+      "x": 332,
+      "y": 368,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose11": {
+      "x": 498,
+      "y": 368,
+      "width": 166,
+      "height": 184
+    },
+    "wellCrankPose12": {
+      "x": 0,
+      "y": 552,
+      "width": 166,
+      "height": 184
+    }
+  }
+}

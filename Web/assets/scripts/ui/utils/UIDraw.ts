@@ -4,6 +4,17 @@
  */
 import { Color, Graphics, Node, Vec3, tween } from 'cc';
 
+/** The same bare close mark for task pages and farm interiors. */
+export function drawTaskStyleCloseGlyph(g: Graphics) {
+    g.strokeColor = new Color(132, 72, 32, 255);
+    g.lineWidth = 4;
+    g.moveTo(-7.5, 7.5);
+    g.lineTo(7.5, -7.5);
+    g.moveTo(7.5, 7.5);
+    g.lineTo(-7.5, -7.5);
+    g.stroke();
+}
+
 /** Shared press motion used by task-panel controls and close glyphs. */
 export function bindTaskStylePressFeedback(hitArea: Node, visual: Node = hitArea) {
     hitArea.on(Node.EventType.TOUCH_START, () => {

@@ -1,0 +1,105 @@
+{
+  "image": "interior_scenes_sheet.png",
+  "size": {
+    "width": 3760,
+    "height": 1359
+  },
+  "frameSize": {
+    "width": 752,
+    "height": 1359
+  },
+  "visibleBounds": {
+    "x": 6,
+    "y": 5,
+    "width": 740,
+    "height": 1348
+  },
+  "order": [
+    "chickenCoopDialogBg",
+    "barnDialogBg",
+    "flowerHouseDialogBg",
+    "greenhouseDialogBg",
+    "beehiveDialogBg"
+  ],
+  "frames": {
+    "chickenCoopDialogBg": {
+      "x": 0,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "barnDialogBg": {
+      "x": 752,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "flowerHouseDialogBg": {
+      "x": 1504,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "greenhouseDialogBg": {
+      "x": 2256,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "beehiveDialogBg": {
+      "x": 3008,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    }
+  },
+  "layerFrames": {
+    "chickenCoopBackBand": {
+      "x": 0,
+      "y": 0,
+      "width": 752,
+      "height": 650
+    },
+    "chickenCoopNestBand": {
+      "x": 0,
+      "y": 650,
+      "width": 752,
+      "height": 70
+    },
+    "chickenCoopFrontBand": {
+      "x": 0,
+      "y": 720,
+      "width": 752,
+      "height": 639
+    },
+    "beehiveBackBand": {
+      "x": 3008,
+      "y": 0,
+      "width": 752,
+      "height": 327
+    },
+    "beehiveFixtureBand": {
+      "x": 3008,
+      "y": 327,
+      "width": 752,
+      "height": 500
+    },
+    "beehiveFrontBand": {
+      "x": 3008,
+      "y": 827,
+      "width": 752,
+      "height": 532
+    }
+  },
+  "chrome": {
+    "coordinateSpace": "frameTopLeft",
+    "titleCenter": {
+      "x": 376,
+      "y": 90
+    },
+    "closeCenter": {
+      "x": 660,
+      "y": 114
+    }
+  }
+}

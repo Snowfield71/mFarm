@@ -265,8 +265,7 @@ export function drawInventoryGridContent(ui: any, body: Node, inv: InventorySyst
 }
 
 
-export function drawInventoryCategoryTabs(ui: any, body: Node) {
-  const tabs = [
+const INVENTORY_CATEGORY_TABS = [
     {
       id: "all",
       text: "\u5168\u90e8",
@@ -275,6 +274,7 @@ export function drawInventoryCategoryTabs(ui: any, body: Node) {
       image: "taskTabsMain",
       icon: "inventoryAll",
       iconSize: 31,
+      iconOffsetX: 0,
     },
     {
       id: "seeds",
@@ -284,6 +284,7 @@ export function drawInventoryCategoryTabs(ui: any, body: Node) {
       image: "taskTabsDaily",
       icon: "inventorySeeds",
       iconSize: 29,
+      iconOffsetX: 0,
     },
     {
       id: "materials",
@@ -293,6 +294,7 @@ export function drawInventoryCategoryTabs(ui: any, body: Node) {
       image: "taskTabsBranch",
       icon: "inventoryMaterials",
       iconSize: 31,
+      iconOffsetX: 0,
     },
     {
       id: "products",
@@ -304,7 +306,49 @@ export function drawInventoryCategoryTabs(ui: any, body: Node) {
       iconSize: 27,
       iconOffsetX: 4,
     },
-  ];
+  ] as const;
+
+export type InventoryCategory = typeof INVENTORY_CATEGORY_TABS[number]["id"];
+
+/** The bag's exact category art and proportions, without the optional icons. */
+export function mountTextInventoryCategoryTabs(
+  ui: any, parent: Node, width: number, y: number,
+  onSelect: (category: InventoryCategory) => void,
+) {
+  const root = new Node("InventoryTextCategoryTabs");
+  root.setPosition(0, y);
+  parent.addChild(root);
+  const factor = width / 360;
+  const height = 60 * factor;
+  const art = new Node("InventoryCategoryTabsImage");
+  art.addComponent(UITransform).setContentSize(width, height);
+  root.addChild(art);
+  let selected: InventoryCategory | undefined;
+  const buttons = INVENTORY_CATEGORY_TABS.map((tab, i) => {
+    const label: Node = ui.makeLabel(tab.text, 13, new Color(67,30,14), true,
+      tab.visualX * factor, 0, 56 * factor, 22);
+    root.addChild(label);
+    const hit = new Node("StorageCategory_" + tab.id);
+    hit.setPosition(tab.visualX * factor, 0);
+    hit.addComponent(UITransform).setContentSize(tab.width * factor, height);
+    const button = hit.addComponent(Button);
+    hit.on(Node.EventType.TOUCH_END, (event: any) => {
+      event?.stopPropagation?.();
+      if (selected !== tab.id) onSelect(tab.id);
+    });
+    root.addChild(hit);
+    return button;
+  });
+  return { root, select(category: InventoryCategory) {
+    if (selected === category) return;
+    selected = category;
+    ui.applyUiIcon(INVENTORY_CATEGORY_TABS.find(t => t.id === category)!.image, art);
+    for (const [i, button] of buttons.entries()) button.interactable = INVENTORY_CATEGORY_TABS[i].id !== category;
+  }};
+}
+
+export function drawInventoryCategoryTabs(ui: any, body: Node) {
+  const tabs = INVENTORY_CATEGORY_TABS;
   if (!ui.inventoryCategory) ui.inventoryCategory = "all";
   const baselineY = 126;
   const imageH = 60;

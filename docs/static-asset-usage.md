@@ -2,6 +2,28 @@
 
 审计范围：`Server/assets/textures`。运行时路径来源为 `ImageCache.ts`，同时包含启动预加载、建筑合并图和四季作物阶段图的动态路径。
 
+## 当前目录与发布规则
+
+- `Server/assets/textures/` 只放运行时纹理和对应图集元数据；`ArtSource/` 放可编辑源稿、单作物中间产物和生成清单。已在用的运行时地址保持原样。
+- 启动时前端按 `ImageCache` 的登记表预加载，不会遍历后端目录。移走未登记的源图可缩小服务发布体积；移除已废弃登记才会减少客户端实际请求。
+- 已进入分页图集的作物通过 `CropStageAtlasConfig.ts` 请求图集；单作物源图不对外提供。以后尚未入图集的作物继续通过各自目录请求单作物阶段图。
+- CI 运行 `python Server/tools/audit_static_assets.py --strict`，检查缺失文件和未登记的发布 PNG。动态路径核对包括季节作物及建筑图集；新素材按需登记，不要用预加载键把源文件带回运行目录。
+
+## 通用按钮与本轮清理
+
+- 文字按钮用 `setTextButtonVisual` 组合无字底图和运行时居中文字。粉色用于前往、购买、合成和佩戴等操作；金色用于领取和卸下；杏色用于任务详情；绿色用于已完成和确认；灰色用于未完成和取消。继续沿用通用弹窗的灰、绿底图。
+- 任务详情展开时只修改当前按钮的文字（「详情／收起」），沿用已有的卡片局部更新。专用的加减号、奶牛白手套、清洁刷、钻石加速等图标不套用文字按钮。
+- 本轮清理了 66 张已替换或有现用版本的 PNG：任务、签到、成就、称号、集市、合成、背包出售的旧字图，以及被现用皮肤、图集或通用图标取代的旧资源。
+- 不把单次审计的未列出结果当作删除依据。四季作物图集由配置动态拼接（已补入审计）；建筑独立原图曾保留给图集维护，现迁至 `ArtSource/`；已被现用鸡舍节点取代的闲置素材已清理。
+
+## 失效路径清理
+
+- 本轮只调整静态资源登记和对应调用，没有删除或恢复素材文件。运行时唯一 PNG 路径从 367 条降为 323 条，缺失路径从 44 条降为 0 条。
+- 保留现用蜜蜂房蜂蜜状态图集、鸡舍草窝、四季作物与建筑图集。仍有调用的室内图标复用现有花盆、扩建标记、物品图和通用底图，不再请求已删文件。
+- 以上为文件审计与类型检查结果；室内实际显示和交互未实机验收。
+
+## 历史审计记录
+
 ## 结论
 
 - PNG 文件总数：580 → 546 → 538
@@ -95,7 +117,7 @@
 - `textures/ui/shop/tabs/shop_tabs_seeds.png`
 - `textures/ui/shop/tabs/shop_tabs_tools.png`
 
-## 当前未被运行时代码引用的 PNG
+## 历史未引用 PNG 清单
 
 - `textures/avatar/avatar_farmgirl.png`
 - `textures/items/Buildings/item_barn.png`
@@ -143,8 +165,8 @@
 
 ## 保留的室内场景核心资源
 
-- `textures/ui/farm/common/interior_scenes/interior_scenes_sheet.png`
-- `textures/ui/farm/common/interior_scenes/interior_scenes_sheet.json`
+- `textures/ui/farm/common/interior_scenes/rooms/scene_*.png`：每个室内一张 752 × 1359 PNG；水井前沿单独一张。鸡舍、蜂窝继续从各自单图切纵向分层。
+- 历史室内图集与坐标清单归档在 `ArtSource/ui/interior/legacy/`，运行时不再请求。
 - `textures/ui/farm/common/interior_scene_fillers/manifest.json`
 - `textures/ui/farm/common/interior_scene_fillers/slot_plus_manifest.json`
 - `textures/ui/farm/livestock/barn/pointer_barn_cow.png`
@@ -154,7 +176,7 @@
 - `textures/ui/farm/livestock/barn/btn_barn_groom.png`
 - `textures/ui/farm/livestock/barn/icon_barn_milk_cup.png`
 
-## 非 PNG 支持文件
+## 历史非 PNG 支持文件
 
 以下 JSON/SVG 用于运行时切图、生成或设计追溯，不属于独立 PNG 请求清单：
 
@@ -162,7 +184,6 @@
 - `textures/items/crop_season_variants_manifest.json`
 - `textures/ui/farm/common/interior_scene_fillers/manifest.json`
 - `textures/ui/farm/common/interior_scene_fillers/slot_plus_manifest.json`
-- `textures/ui/farm/common/interior_scenes/interior_scenes_sheet.json`
 - `textures/ui/task/tabs/task_tabs_branch.svg`
 - `textures/ui/task/tabs/task_tabs_daily.svg`
 - `textures/ui/task/tabs/task_tabs_main.svg`

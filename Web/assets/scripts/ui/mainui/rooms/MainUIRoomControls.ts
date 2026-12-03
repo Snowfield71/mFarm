@@ -34,9 +34,45 @@ import {
   isSeasonAllowed,
 } from "../../../config/SeasonConfig";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
-import { FLOWERHOUSE_SEED_PANEL_CENTER_Y } from "../farm/MainUILandShared";
+import { FARM_BUILDING_BOTTOM_PANEL_CENTER_SOURCE_Y, FLOWERHOUSE_SEED_PANEL_CENTER_Y, interiorSourceYToDialog } from "../farm/MainUILandShared";
 
 
+
+export const LIVESTOCK_HUD = {
+  y: interiorSourceYToDialog(FARM_BUILDING_BOTTOM_PANEL_CENTER_SOURCE_Y),
+  cardY: 30,
+  cardHeight: 35,
+  detailY: 3,
+  actionY: -28,
+  actionWidth: 60,
+  actionHeight: 32,
+} as const;
+
+export function drawLivestockStatusCard(node: Node, width: number, style: "selected" | "idle" | "locked") {
+  const selected = style === "selected";
+  const locked = style === "locked";
+  fillRoundRect(node, width, LIVESTOCK_HUD.cardHeight, 8,
+    selected ? new Color(255, 227, 159) : locked ? new Color(244, 231, 202) : new Color(255, 247, 222));
+  strokeRoundRect(node, width, LIVESTOCK_HUD.cardHeight, 8,
+    selected ? new Color(179, 108, 48) : new Color(201, 163, 112), selected ? 1.65 : 1);
+}
+
+export function drawLivestockTimeChip(node: Node, width: number, ready: boolean) {
+  fillRoundRect(node, width, 15, 7, ready ? new Color(255, 222, 144) : new Color(251, 232, 184));
+  strokeRoundRect(node, width, 15, 7, ready ? new Color(185, 113, 43) : new Color(199, 151, 92), ready ? 1.15 : 0.8);
+}
+
+export function drawLivestockPortrait(node: Node, active: boolean) {
+  const g = node.getComponent(Graphics) || node.addComponent(Graphics);
+  g.clear();
+  g.fillColor = active ? new Color(241, 191, 103) : new Color(239, 216, 166);
+  g.circle(0, 0, 13);
+  g.fill();
+  g.strokeColor = active ? new Color(185, 125, 65) : new Color(207, 173, 118);
+  g.lineWidth = 1;
+  g.circle(0, 0, 13);
+  g.stroke();
+}
 
 // Shared by the barn action row and the feed picker confirmation buttons.
 export function getBarnActionButtonTheme(highlighted: boolean) {
@@ -644,40 +680,14 @@ export function createFlowerOptionScroller(
 }
 
 
-export const BEEHIVE_HONEY_ICON_KEYS: Record<string, [string, string, string]> = {
-  sunflower: [
-    "beehiveHoneySunflowerStage1",
-    "beehiveHoneySunflowerStage2",
-    "beehiveHoneySunflowerStage3",
-  ],
-  flower: [
-    "beehiveHoneyFlowerStage1",
-    "beehiveHoneyFlowerStage2",
-    "beehiveHoneyFlowerStage3",
-  ],
-  tulip: [
-    "beehiveHoneyTulipStage1",
-    "beehiveHoneyTulipStage2",
-    "beehiveHoneyTulipStage3",
-  ],
-  rose: [
-    "beehiveHoneyRoseStage1",
-    "beehiveHoneyRoseStage2",
-    "beehiveHoneyRoseStage3",
-  ],
-};
-
-
 export function getBeehiveHoneyIconKey(production: any): string {
-  if (!production?.sourceFlowerId) return "beehiveHoneyEmpty";
-  const keys = BEEHIVE_HONEY_ICON_KEYS[production.sourceFlowerId];
-  if (!keys) return "beehiveHoneyEmpty";
-  if (production.ready) return keys[2];
+  if (!production?.sourceFlowerId) return "beehiveBottleStage0";
+  if (production.ready) return "beehiveLiquidStage8";
   const progress = Math.max(
     0,
     Math.min(1, 1 - production.remaining / production.duration),
   );
-  return progress < 0.5 ? keys[0] : keys[1];
+  return progress < 0.5 ? "beehiveLiquidStage1" : "beehiveLiquidStage4";
 }
 
 

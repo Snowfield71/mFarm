@@ -16,6 +16,7 @@ import {
   tween,
   view,
 } from "cc";
+import { setTextButtonVisual } from "../../utils/UIWidgetFactory";
 import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
@@ -41,9 +42,26 @@ import { playDemolitionAnimation } from "../farm/MainUILandActions";
 import { getCropVisualId, playPlantingVisualAnimation } from "../farm/MainUILandView";
 import { collectFlowerHouseSlot, flowerHouseGrowthIconKey } from "./MainUIProductionRooms";
 import { FLOWER_HOUSE_FLOWERS, drawGreenhouseSeedCountBand } from "./MainUIRoomControls";
-import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_TITLE_X, FARM_BUILDING_DIALOG_TITLE_Y, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_GREENHOUSE_CLOSE, FARM_BUILDING_SOURCE_HEIGHT, FARM_BUILDING_SOURCE_WIDTH, FARM_BUILDING_TITLE_SHADOW_Y, FARM_BUILDING_TITLE_TEXT_Y, GREENHOUSE_SEED_PANEL_CENTER_Y, InteriorFillerScene, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, interiorCloseCenterToDialog, interiorSourceXToDialog, interiorSourceYToDialog } from "../farm/MainUILandShared";
+import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_SOURCE_HEIGHT, FARM_BUILDING_SOURCE_WIDTH, GREENHOUSE_SEED_PANEL_CENTER_Y, InteriorFillerScene, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, interiorSourceXToDialog, interiorSourceYToDialog } from "../farm/MainUILandShared";
 
 
+
+// Measured at the center of each visible soil recess in the 336×602 panel.
+const PLANT_EXPANSION_CENTERS = {
+  garden: [[102, 262], [166, 262], [230, 262], [80, 327], [61, 381], [166, 382], [251, 327], [268, 381]],
+  greenhouse: [[103, 285], [168, 285], [229, 285], [82, 363], [166, 363], [254, 363]],
+} as const;
+
+type PlantRoomPot = Node & { __harvestReady?: boolean };
+
+export function isPlantRoomPotReady(node: Node | null | undefined): boolean {
+  return (node as PlantRoomPot | undefined)?.__harvestReady === true;
+}
+
+const PLANT_EXPANSION_FOOTPRINTS = {
+  garden: [[78, 24], [82, 26], [78, 24], [104, 32], [116, 40], [100, 38], [104, 32], [116, 40]],
+  greenhouse: [[88, 28], [84, 28], [84, 26], [120, 42], [102, 40], [116, 42]],
+} as const;
 
 export function renderPlantRoomFillers(
   ui: any,
@@ -60,38 +78,31 @@ export function renderPlantRoomFillers(
     : [];
   type PlantRoomPlacement = {
     x: number;
-    centerY: number;
     potCenterY: number;
-    markerWidth: number;
-    markerHeight: number;
     potWidth: number;
     potHeight: number;
     growthSize: number;
     rotation: number;
   };
-  // Measured from the *inside* of each dark reserved bed in the normalized
-  // 752 x 1359 interiors. Plus artwork stays fully inset from the frame. Pots
-  // retain their established display size and rise above shallow rear beds,
-  // while their visible lower edge remains inside the bed instead of crossing
-  // its gold/green border.
+  // Plant and pot placement is independent of the centered lock and its hit box.
   const sourcePlacements: PlantRoomPlacement[] = isFlowerhouse
     ? [
-        { x: 228, centerY: 595, potCenterY: 571, markerWidth: 78, markerHeight: 24, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 372, centerY: 595, potCenterY: 571, markerWidth: 82, markerHeight: 26, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 515, centerY: 595, potCenterY: 571, markerWidth: 78, markerHeight: 24, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 177, centerY: 748, potCenterY: 738, markerWidth: 104, markerHeight: 32, potWidth: 88, potHeight: 64, growthSize: 114, rotation: 0 },
-        { x: 139, centerY: 864, potCenterY: 861, markerWidth: 116, markerHeight: 40, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 372, centerY: 864, potCenterY: 862, markerWidth: 100, markerHeight: 38, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 564, centerY: 748, potCenterY: 738, markerWidth: 104, markerHeight: 32, potWidth: 88, potHeight: 64, growthSize: 114, rotation: 0 },
-        { x: 602, centerY: 864, potCenterY: 861, markerWidth: 116, markerHeight: 40, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
+        { x: 228, potCenterY: 571, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
+        { x: 372, potCenterY: 571, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
+        { x: 515, potCenterY: 571, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
+        { x: 177, potCenterY: 738, potWidth: 88, potHeight: 64, growthSize: 114, rotation: 0 },
+        { x: 139, potCenterY: 861, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
+        { x: 372, potCenterY: 862, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
+        { x: 564, potCenterY: 738, potWidth: 88, potHeight: 64, growthSize: 114, rotation: 0 },
+        { x: 602, potCenterY: 861, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
       ]
     : [
-        { x: 233, centerY: 649, potCenterY: 629, markerWidth: 88, markerHeight: 28, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 375, centerY: 649, potCenterY: 629, markerWidth: 84, markerHeight: 28, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 513, centerY: 649, potCenterY: 629, markerWidth: 84, markerHeight: 26, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 189, centerY: 815, potCenterY: 820, markerWidth: 120, markerHeight: 42, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 371, centerY: 815, potCenterY: 820, markerWidth: 102, markerHeight: 40, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 558, centerY: 815, potCenterY: 820, markerWidth: 116, markerHeight: 42, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
+        { x: 233, potCenterY: 629, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
+        { x: 375, potCenterY: 629, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
+        { x: 513, potCenterY: 629, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
+        { x: 189, potCenterY: 826, potWidth: 100, potHeight: 62, growthSize: 128, rotation: 0 },
+        { x: 371, potCenterY: 826, potWidth: 100, potHeight: 62, growthSize: 128, rotation: 0 },
+        { x: 558, potCenterY: 826, potWidth: 100, potHeight: 62, growthSize: 128, rotation: 0 },
       ];
   const slots: any[] = isFlowerhouse ? flowerSlots : greenhouseSlots;
   sourcePlacements.forEach((placement, index) => {
@@ -99,13 +110,30 @@ export function renderPlantRoomFillers(
     const unlocked = isFlowerhouse
       ? !!slots[index]?.unlocked
       : !!slots[index]?.greenhouseUnlocked;
-    const isPot = unlocked;
-    const renderSourceWidth = isPot ? placement.potWidth : placement.markerWidth;
-    const renderSourceHeight = isPot ? placement.potHeight : placement.markerHeight;
-    // Pot, locked filler and their hit target all share the recess's exact
-    // geometric center. This keeps both horizontal and vertical alignment
-    // stable when the artwork changes between locked and unlocked states.
-    const renderSourceY = isPot ? placement.potCenterY : placement.centerY;
+    if (!unlocked) {
+      const [x, y] = PLANT_EXPANSION_CENTERS[scene][index];
+      const hit = new Node(`PlantRoomSlot_${index}`);
+      hit.setPosition(x - FARM_BUILDING_DIALOG_WIDTH / 2, FARM_BUILDING_DIALOG_HEIGHT / 2 - y);
+      hit.addComponent(UITransform).setContentSize(42, 26);
+      layer.addChild(hit);
+      // Restore the original foreshortened silhouette without moving the hit center.
+      const [w, h] = PLANT_EXPANSION_FOOTPRINTS[scene][index];
+      addInteriorFillerIcon(ui, hit, "PlanterExpansionIcon",
+        "sceneGreenhouseSlotPlus",
+        0, 0,
+        w * 256 / 220 * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
+        h * 256 / 220 * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
+        placement.rotation);
+      hit.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+        event?.stopPropagation?.();
+        if (isFlowerhouse) handleFlowerHouseSlotUnlock(ui, buildingSlotId, index);
+        else if (slots[index]) handleGreenhouseSlotUnlock(ui, slots[index].id);
+      });
+      return;
+    }
+    const renderSourceWidth = placement.potWidth;
+    const renderSourceHeight = placement.potHeight;
+    const renderSourceY = placement.potCenterY;
     const recessRotation = placement.rotation;
     // All flower and seasonal crop stage canvases are 512 px tall and share a
     // visible bottom at y=480. Align that visible bottom with the centre of the
@@ -118,112 +146,91 @@ export function renderPlantRoomFillers(
     // Lift both room types by three dialog pixels: the visible stage bottom now
     // sits in the vertical middle of the painted soil instead of on its rim.
     const growthDialogY = interiorSourceYToDialog(growthSourceY) + 3;
-    // Pot footprints preserve the 213:175 visible-art ratio while using the
-    // same calibrated display box in the top and front rows.
-    // Standalone 256px assets include transparent padding. Compensate from the
-    // measured alpha bounds so the visible art retains the calibrated footprint
-    // used by the former baked overlay (pot 213x175, plus marker 218x220).
-    const alphaWidth = isPot ? 213 : 218;
-    const alphaHeight = isPot ? 175 : 220;
+    // The shared 256 x 192 pot has a 209 x 172 visible-alpha box.
+    // Compensate for padding to retain the existing slot footprints.
+    const flowerProduction = isFlowerhouse ? land.getFlowerHouseSlotProduction(buildingSlotId, index) : null;
+    const greenhouseBlock = isFlowerhouse ? undefined : slots[index] as LandBlock | undefined;
+    const harvestReady = isFlowerhouse ? !!flowerProduction?.ready
+      : !!greenhouseBlock?.cropType && greenhouseBlock.state === "harvesting";
+    const alphaWidth = 209;
+    const alphaHeight = 172;
     const node = addInteriorFillerIcon(
       ui, layer, `PlantRoomSlot_${index}`,
-      unlocked ? (isFlowerhouse ? "sceneFlowerhousePot" : "sceneGreenhousePot")
-        : (isFlowerhouse ? "sceneFlowerhouseSlotPlus" : "sceneGreenhouseSlotPlus"),
+      harvestReady ? "greenhousePotReady" : "greenhousePot",
       interiorSourceXToDialog(placement.x),
       interiorSourceYToDialog(renderSourceY),
       renderSourceWidth * 256 / alphaWidth * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
-      renderSourceHeight * 256 / alphaHeight * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
+      renderSourceHeight * 192 / alphaHeight * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
       recessRotation,
     );
-    if (unlocked) {
-      if (isFlowerhouse) {
-        const flowerSlot = slots[index];
-        const production = land.getFlowerHouseSlotProduction(buildingSlotId, index);
-        if (flowerSlot?.flowerId) {
-          // Each perspective row supplies its own growth size and centre. The
-          // visible plant baseline lands in the matching pot opening while the
-          // plant remains horizontally centred on that pot.
-          const growth = addInteriorFillerIcon(
-            ui,
-            layer,
-            `FlowerHousePotGrowth_${index}`,
-            flowerHouseGrowthIconKey(flowerSlot.flowerId, production),
-            interiorSourceXToDialog(placement.x),
-            growthDialogY,
-            placement.growthSize * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
-            placement.growthSize * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
-            recessRotation,
-          );
-          growth.setSiblingIndex(layer.children.length - 1);
-          growth.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-            event?.stopPropagation?.();
-            plantSelectedFlowerInPot(ui, buildingSlotId, index, growth);
-          });
-        }
-        node.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-          event?.stopPropagation?.();
-          plantSelectedFlowerInPot(ui, buildingSlotId, index, node);
-        });
-      } else {
-        const greenhouseBlock = slots[index] as LandBlock | undefined;
-        if (greenhouseBlock?.cropType) {
-          // Crop growth stages live in the item texture cache, not UI_ASSETS.
-          // createItemIcon resolves `${crop}_stage_1/2/3` correctly and returns
-          // the node with its SpriteFrame attached.
-          const cropDisplaySize =
-            placement.growthSize * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH;
-          const crop = ui.createItemIcon(getCropVisualId(greenhouseBlock), cropDisplaySize);
-          crop.name = `GreenhousePotCrop_${greenhouseBlock.id}`;
-          (crop as any).__greenhouseVisualId = getCropVisualId(greenhouseBlock);
-          crop.setPosition(
-            interiorSourceXToDialog(placement.x),
-            growthDialogY,
-          );
-          crop.setRotationFromEuler(0, 0, recessRotation);
-          crop.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-            event?.stopPropagation?.();
-            handleGreenhouseScenePotClick(
-              ui,
-              buildingSlotId,
-              greenhouseBlock.id,
-              crop,
-            );
-          });
-          layer.addChild(crop);
-        }
-        // The complete pot is the back layer. Repaint only its front rim/body
-        // above the crop so broad plants stay in front of the soil/back rim
-        // while their grounded base is tucked naturally inside the pot.
-        addInteriorFillerIcon(
+    (node as PlantRoomPot).__harvestReady = harvestReady;
+    if (isFlowerhouse) {
+      const flowerSlot = slots[index];
+      const production = flowerProduction;
+      if (flowerSlot?.flowerId) {
+        // Each perspective row supplies its own growth size and centre. The
+        // visible plant baseline lands in the matching pot opening while the
+        // plant remains horizontally centred on that pot.
+        const growth = addInteriorFillerIcon(
           ui,
           layer,
-          `GreenhousePotFront_${greenhouseBlock?.id ?? index}`,
-          "sceneGreenhousePotFront",
+          `FlowerHousePotGrowth_${index}`,
+          flowerHouseGrowthIconKey(flowerSlot.flowerId, production),
           interiorSourceXToDialog(placement.x),
-          interiorSourceYToDialog(renderSourceY),
-          renderSourceWidth * 256 / alphaWidth * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
-          renderSourceHeight * 256 / alphaHeight * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
+          growthDialogY,
+          placement.growthSize * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
+          placement.growthSize * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
           recessRotation,
         );
-        if (greenhouseBlock) {
-          node.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-            event?.stopPropagation?.();
-            handleGreenhouseScenePotClick(
-              ui,
-              buildingSlotId,
-              greenhouseBlock.id,
-              node,
-            );
-          });
-        }
+        growth.setSiblingIndex(layer.children.length - 1);
+        (growth as any).__flowerGrowthIconKey = flowerHouseGrowthIconKey(flowerSlot.flowerId, production);
+        growth.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+          event?.stopPropagation?.();
+          plantSelectedFlowerInPot(ui, buildingSlotId, index, growth);
+        });
       }
-      return;
+      node.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+        event?.stopPropagation?.();
+        plantSelectedFlowerInPot(ui, buildingSlotId, index, node);
+      });
+    } else {
+      if (greenhouseBlock?.cropType) {
+        // Crop growth stages live in the item texture cache, not UI_ASSETS.
+        // createItemIcon resolves `${crop}_stage_1/2/3` correctly and returns
+        // the node with its SpriteFrame attached.
+        const cropDisplaySize =
+          placement.growthSize * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH;
+        const crop = ui.createItemIcon(getCropVisualId(greenhouseBlock), cropDisplaySize);
+        crop.name = `GreenhousePotCrop_${greenhouseBlock.id}`;
+        (crop as any).__greenhouseVisualId = getCropVisualId(greenhouseBlock);
+        crop.setPosition(
+          interiorSourceXToDialog(placement.x),
+          growthDialogY,
+        );
+        crop.setRotationFromEuler(0, 0, recessRotation);
+        crop.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+          event?.stopPropagation?.();
+          handleGreenhouseScenePotClick(
+            ui,
+            buildingSlotId,
+            greenhouseBlock.id,
+            crop,
+          );
+        });
+        layer.addChild(crop);
+      }
+      if (greenhouseBlock) {
+        node.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+          event?.stopPropagation?.();
+          handleGreenhouseScenePotClick(
+            ui,
+            buildingSlotId,
+            greenhouseBlock.id,
+            node,
+          );
+        });
+      }
     }
-    node.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-      event?.stopPropagation?.();
-      if (isFlowerhouse) handleFlowerHouseSlotUnlock(ui, buildingSlotId, index);
-      else if (slots[index]) handleGreenhouseSlotUnlock(ui, slots[index].id);
-    });
   });
 
 }
@@ -579,10 +586,10 @@ export function handleFlowerHouseSlotUnlock(
   if (!slot || slot.unlocked) return;
   const cost = land.getFlowerHouseSlotUnlockCost(flowerSlotId);
   ui.showDialog("解锁花房花盆", `消耗 ${cost} 金币解锁这个花盆位置`, [
-    { text: "稍后", image: "btnGreenhouseUnlockLater", cb: () => {} },
+    { text: "稍后", skin: "neutral", cb: () => {} },
     {
       text: "解锁",
-      image: "btnGreenhouseUnlockConfirm",
+      skin: "confirm",
       cb: () => {
         const gm = GameManager.getInstance();
         if (!gm.spendGold(cost)) {
@@ -663,7 +670,7 @@ export function openGreenhouseDialog(ui: any, buildingSlotId: number) {
 
   const dialog = new Node("GreenhouseDialog");
   dialog.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
-  dialog.setPosition(FARM_BUILDING_DIALOG_X, 0);
+  dialog.setPosition(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y);
   const dialogOpacity = dialog.addComponent(UIOpacity);
   dialogOpacity.opacity = 0;
   dialog
@@ -682,36 +689,8 @@ export function openGreenhouseDialog(ui: any, buildingSlotId: number) {
   // off-season seed scroller directly in the background's lower reserved panel.
   createGreenhouseSeedStrip(ui, dialog, GREENHOUSE_SEED_PANEL_CENTER_Y);
 
-  const titleRoot = new Node("GreenhouseTitle");
-  titleRoot.addComponent(UITransform).setContentSize(226, 48);
-  titleRoot.setPosition(FARM_BUILDING_DIALOG_TITLE_X, FARM_BUILDING_DIALOG_TITLE_Y);
-  const titleShadow = ui.makeLabel(
-    "恒温温室",
-    27,
-    new Color(86, 40, 24, 150),
-    true,
-    0,
-    FARM_BUILDING_TITLE_SHADOW_Y,
-    226,
-    48,
-  );
-  titleShadow.getComponent(Label)!.lineHeight = 34;
-  titleRoot.addChild(titleShadow);
-  const titleLabel = ui.makeLabel(
-    "恒温温室",
-    27,
-    new Color(88, 45, 24),
-    true,
-    0,
-    FARM_BUILDING_TITLE_TEXT_Y,
-    226,
-    48,
-  );
-  titleLabel.getComponent(Label)!.lineHeight = 34;
-  const titleOutline = titleLabel.addComponent(LabelOutline);
-  titleOutline.color = new Color(255, 246, 225, 255);
-  titleOutline.width = 4;
-  titleRoot.addChild(titleLabel);
+
+  const titleRoot = createFarmBuildingRoomTitle(ui, "GreenhouseTitle", "恒温温室");
   dialog.addChild(titleRoot);
 
   const close = new Node("GreenhouseClose");
@@ -723,8 +702,8 @@ export function openGreenhouseDialog(ui: any, buildingSlotId: number) {
     );
   // The background leaves the top-right flower center clean for this glyph.
   close.setPosition(
-    FARM_BUILDING_GREENHOUSE_CLOSE.x,
-    FARM_BUILDING_GREENHOUSE_CLOSE.y,
+    FARM_BUILDING_DIALOG_CLOSE.x,
+    FARM_BUILDING_DIALOG_CLOSE.y,
   );
   attachSceneCloseArt(close);
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
@@ -847,7 +826,6 @@ export function renderGreenhouseDialogContent(ui: any, content: Node) {
   );
   createGreenhouseSeedStrip(ui, content, seedY);
   createGreenhouseShovelButton(ui, content);
-  createGreenhouseHarvestAllButton(ui, content);
 }
 
 
@@ -908,68 +886,6 @@ export function createGreenhouseShovelButton(ui: any, parent: Node) {
 }
 
 
-export function createGreenhouseHarvestAllButton(ui: any, parent: Node) {
-  const button = new Node("GreenhouseHarvestAll");
-  button.addComponent(UITransform).setContentSize(72, 30);
-  button.setPosition(42, -230);
-  fillRoundRect(button, 70, 28, 10, new Color(255, 245, 207, 250));
-  strokeRoundRect(button, 70, 28, 10, new Color(151, 94, 45, 230), 1.5);
-  const icon = new Node("HarvestIcon");
-  icon.addComponent(UITransform).setContentSize(20, 20);
-  icon.setPosition(-21, 0);
-  ui.applyUiIcon("entryHarvest", icon);
-  button.addChild(icon);
-  button.addChild(
-    ui.makeLabel("收获", 11, new Color(92, 50, 26), true, 10, 0, 36, 20),
-  );
-  button
-    .addComponent(Button)
-    .node.on(Node.EventType.TOUCH_END, (event: any) => {
-      event?.stopPropagation?.();
-      tween(button)
-        .to(0.06, { scale: new Vec3(0.9, 0.9, 1) }, { easing: "quadOut" })
-        .to(0.11, { scale: Vec3.ONE }, { easing: "backOut" })
-        .call(() => harvestAllGreenhouseCrops(ui))
-        .start();
-    });
-  parent.addChild(button);
-}
-
-
-export function harvestAllGreenhouseCrops(ui: any) {
-  const land = LandSystem.getInstance();
-  const blocks = land
-    .getGreenhouseBlocksForBuilding(ui.activeGreenhouseBuildingSlotId)
-    .filter((block) => block.state === "harvesting");
-  if (blocks.length === 0) {
-    ui.toast("暂无可收获作物");
-    return;
-  }
-  let total = 0;
-  let rewardAnimated = false;
-  for (const block of blocks) {
-    const cropId = land.harvestGreenhouseCrop(block.id);
-    if (!cropId) continue;
-    const count = getItem(cropId)?.harvestCount ?? 1;
-    InventorySystem.getInstance().addItem(cropId, count);
-    const dialog = ui.dialogRoot.getChildByName("GreenhouseDialog");
-    const content = dialog?.getChildByName("GreenhouseDialogContent");
-    const slot = content?.getChildByName(`GreenhouseSlot_${block.id}`);
-    if (slot) {
-      rewardAnimated =
-        animateItemToInventory(ui, cropId, count, slot.worldPosition.clone()) ||
-        rewardAnimated;
-    }
-    GameManager.getInstance().addExperience(land.getHarvestExperience());
-    total += count;
-  }
-  ui.refreshTopBar();
-  ui.refreshPastureSlot(ui.activeGreenhouseBuildingSlotId);
-  refreshGreenhouseDialog(ui);
-  if (!rewardAnimated) ui.toast(`一键收获 ${total} 个作物`);
-}
-
-
 export function createGreenhouseSeedStrip(ui: any, parent: Node, y: number) {
   const seeds = getAvailableGreenhouseSeeds();
   const viewport = new Node("GreenhouseSeedViewport");
@@ -995,10 +911,7 @@ export function createGreenhouseSeedStrip(ui: any, parent: Node, y: number) {
     goButton.addComponent(UITransform).setContentSize(56, 28);
     goButton.setPosition(98, 0);
     const goVisual = new Node("GreenhouseSeedShopVisual");
-    goVisual.addComponent(UITransform).setContentSize(62, 62);
-    // The opaque artwork sits 5.5px above the source canvas centre.
-    goVisual.setPosition(0, -2);
-    ui.applyUiIcon("btnGo", goVisual);
+    setTextButtonVisual(ui, goVisual, "rose", "前往", 52, 25, 12);
     goButton.addChild(goVisual);
     goButton.on(Node.EventType.TOUCH_START, () => {
       tween(goVisual).stop();
@@ -1211,10 +1124,10 @@ export function handleGreenhouseSlotUnlock(ui: any, slotId: number) {
     "解锁温室花盆",
     `消耗 ${cost} 金币解锁这个花盆位置`,
     [
-      { text: "稍后", image: "btnGreenhouseUnlockLater", cb: () => {} },
+      { text: "稍后", skin: "neutral", cb: () => {} },
       {
         text: "解锁",
-        image: "btnGreenhouseUnlockConfirm",
+        skin: "confirm",
         cb: () => {
           const gm = GameManager.getInstance();
           if (!gm.spendGold(cost)) {
@@ -1257,28 +1170,20 @@ export function updateGreenhouseDialogProgress(ui: any) {
   const dialog = ui.dialogRoot.getChildByName("GreenhouseDialog");
   const content = dialog?.getChildByName("GreenhouseDialogContent");
   if (!dialog) return;
-  // The current image-led greenhouse has no legacy content node. Refresh only
-  // its filler layer when a plant crosses a stage or state boundary.
-  const fillerLayer = dialog.getChildByName("InteriorFillerLayer");
   if (!content) {
-    const blocks = LandSystem.getInstance().getGreenhouseBlocksForBuilding(
-      ui.activeGreenhouseBuildingSlotId,
-    );
-    const needsRefresh = blocks.some((block, index) => {
-      const visible = fillerLayer?.getChildByName(`GreenhousePotCrop_${block.id}`);
+    const id = ui.activeGreenhouseBuildingSlotId;
+    const blocks = LandSystem.getInstance().getGreenhouseBlocksForBuilding(id);
+    const layer = dialog.getChildByName("InteriorFillerLayer");
+    blocks.forEach((block, index) => {
+      const visible = layer?.getChildByName(`GreenhousePotCrop_${block.id}`);
       const expected = block.cropType ? getCropVisualId(block) : "";
-      return expected
-        ? !visible || (visible as any).__greenhouseVisualId !== expected
-        : !!visible;
+      const isReady = block.greenhouseUnlocked && !!block.cropType && block.state === "harvesting";
+      const potReady = isPlantRoomPotReady(layer?.getChildByName(`PlantRoomSlot_${index}`));
+      if ((expected ? !visible || (visible as any).__greenhouseVisualId !== expected : !!visible) ||
+          !!isReady !== potReady) {
+        refreshPlantRoomSlot(ui, dialog, "greenhouse", id, block.id);
+      }
     });
-    if (needsRefresh) {
-      refreshPlantRoomFillerLayer(
-        ui,
-        dialog,
-        "greenhouse",
-        ui.activeGreenhouseBuildingSlotId,
-      );
-    }
     return;
   }
   for (const block of LandSystem.getInstance().getGreenhouseBlocksForBuilding(

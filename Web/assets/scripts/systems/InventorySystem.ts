@@ -1,6 +1,6 @@
 import { _decorator, Component } from 'cc';
 import { GameValues } from '../config/GameConfig';
-import { getItem, getPlantableCrops } from '../config/ItemConfig';
+import { getItem, getPlantableCrops, ItemCategory } from '../config/ItemConfig';
 import { EventManager } from '../core/EventManager';
 import { Logger } from '../utils/Logger';
 
@@ -22,6 +22,63 @@ export interface InventorySlotSwap {
 export class InventorySystem extends Component {
     private static instance: InventorySystem;
     slots: InventorySlot[] = [];
+    private warehouseStock = new Map<string, number>();
+
+    canWarehouseItem(itemId: string): boolean {
+        const category = getItem(itemId)?.category;
+        return category === ItemCategory.CROP || category === ItemCategory.PROCESSED || category === ItemCategory.FOOD;
+    }
+
+    loadWarehouseStock(slots: InventorySlot[] = []) {
+        this.warehouseStock.clear();
+        for (const { itemId, count } of slots) {
+            if (!this.canWarehouseItem(itemId) || !Number.isSafeInteger(count) || count <= 0) continue;
+            this.warehouseStock.set(itemId, Math.min(Number.MAX_SAFE_INTEGER, (this.warehouseStock.get(itemId) || 0) + count));
+        }
+    }
+
+    getWarehouseStock(): InventorySlot[] {
+        return Array.from(this.warehouseStock, ([itemId, count]) => ({ itemId, count }));
+    }
+
+    depositWarehouse(itemId: string, count: number): boolean {
+        if (!this.canWarehouseItem(itemId) || !Number.isSafeInteger(count) || count <= 0) return false;
+        const total = (this.warehouseStock.get(itemId) || 0) + count;
+        if (!Number.isSafeInteger(total)) return false;
+        return this.runBatch(() => {
+            if (!this.removeItem(itemId, count)) return false;
+            this.warehouseStock.set(itemId, total);
+            return true;
+        });
+    }
+
+    withdrawWarehouse(items: InventorySlot[]): boolean {
+        if (!items.length) return false;
+        const totals = new Map<string, number>();
+        for (const { itemId, count } of items) {
+            if (!Number.isSafeInteger(count) || count <= 0 || !this.canWarehouseItem(itemId)) return false;
+            totals.set(itemId, (totals.get(itemId) || 0) + count);
+        }
+        const rows = Array.from(totals, ([itemId, count]) => ({ itemId, count }));
+        if (rows.some(({ itemId, count }) => count > (this.warehouseStock.get(itemId) || 0)) || !this.canAddItems(rows)) return false;
+        return this.runBatch(() => {
+            for (const { itemId, count } of rows) {
+                const left = this.warehouseStock.get(itemId)! - count;
+                if (left) this.warehouseStock.set(itemId, left);
+                else this.warehouseStock.delete(itemId);
+                this.addItem(itemId, count);
+            }
+            return true;
+        });
+    }
+
+    warehouseRecipeNeeds(materials: InventorySlot[]): InventorySlot[] {
+        const totals = new Map<string, number>();
+        for (const { itemId, count } of materials) totals.set(itemId, (totals.get(itemId) || 0) + count);
+        return Array.from(totals, ([itemId, count]) => ({ itemId, count: count - this.getItemCount(itemId) }))
+            .filter(row => row.count > 0);
+    }
+
     private batchDepth = 0;
     private batchChanged = false;
 

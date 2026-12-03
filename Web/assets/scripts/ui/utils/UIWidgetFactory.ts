@@ -2,7 +2,7 @@
  * UI 组件工厂
  * 提供 Label、图标等 UI 组件的创建工具方法
  */
-import { Color, director, Director, Label, Node, Sprite, SpriteFrame, UITransform } from "cc";
+import { Color, director, Director, Label, LabelOutline, Node, Sprite, SpriteFrame, UITransform } from "cc";
 import { getItem } from "../../config/ItemConfig";
 import { RecipeDef } from "../../config/RecipeConfig";
 import { ImageCache } from "../../utils/ImageCache";
@@ -193,6 +193,48 @@ export function createLabel(
     (label as any).cacheMode = labelCtor.CacheMode.BITMAP;
   }
   return node;
+}
+
+export const TEXT_BUTTON_SKINS = {
+  neutral: "dialogButtonNeutral",
+  confirm: "dialogButtonConfirm",
+  rose: "buttonSkinRose",
+  amber: "buttonSkinAmber",
+  peach: "buttonSkinPeach",
+} as const;
+
+export type TextButtonSkin = keyof typeof TEXT_BUTTON_SKINS;
+
+export function setTextButtonLabel(visual: Node, text: string) {
+  const label = visual.getChildByName("TextButtonLabel")?.getComponent(Label);
+  if (label && label.string !== text) label.string = text;
+}
+
+export function setTextButtonVisual(
+  ui: { applyUiIcon(name: string, node: Node): void },
+  visual: Node,
+  skin: TextButtonSkin,
+  text: string,
+  width: number,
+  height: number,
+  fontSize: number,
+) {
+  const transform = visual.getComponent(UITransform) ?? visual.addComponent(UITransform);
+  transform.setContentSize(width, height);
+  ui.applyUiIcon(TEXT_BUTTON_SKINS[skin], visual);
+  if (!visual.getChildByName("TextButtonLabel")) {
+    const textNode = createLabel(
+      text, fontSize, new Color(255, 252, 242), true, 0, 1,
+      width - 8, Math.ceil(fontSize * 1.45),
+    );
+    textNode.name = "TextButtonLabel";
+    const outline = textNode.addComponent(LabelOutline);
+    outline.color = new Color(60, 34, 19);
+    outline.width = fontSize >= 14 ? 2 : 1.5;
+    visual.addChild(textNode);
+  } else {
+    setTextButtonLabel(visual, text);
+  }
 }
 
 /** Creates an item icon; runtime-derived asset IDs load on the first cache miss. */

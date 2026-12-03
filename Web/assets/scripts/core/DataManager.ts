@@ -8,10 +8,12 @@ export interface SaveData {
     experience: number;
     landBlocks: any[];
     buildingSlots?: any[];
+    unlockedHouseDecor?: string[];
     greenhouseBlocks?: any[];
     greenhouseUnlockDataVersion?: number;
     pastureUnlockedSlots?: number[];
     plantCounts?: Record<string, number>;
+    warehouseStock?: Array<{ itemId: string; count: number }>;
     inventory: Array<{ itemId: string; count: number }>;
     activeCrafts?: any[];
     nextCraftId?: number;

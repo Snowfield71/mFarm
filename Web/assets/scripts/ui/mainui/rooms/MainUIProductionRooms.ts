@@ -4,7 +4,6 @@ import {
   Color,
   Graphics,
   Label,
-  LabelOutline,
   Mask,
   Node,
   ScrollView,
@@ -16,7 +15,7 @@ import {
   tween,
   view,
 } from "cc";
-import { Design, GameValues } from "../../../config/GameConfig";
+import { Design } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
 import { LandBlock, LandSystem } from "../../../systems/LandSystem";
@@ -34,12 +33,14 @@ import {
   isSeasonAllowed,
 } from "../../../config/SeasonConfig";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
-import { showCropMaturityDialog } from "../farm/MainUICropSpeedUp";
+import { showCropMaturityDialog, showPastureProductionSpeedUp } from "../farm/MainUICropSpeedUp";
 import { formatCountdown } from "../farm/MainUILandView";
+import { isUtilityRoomBuilding, openUtilityRoom } from "./MainUIUtilityRooms";
+import { mountBeehiveRoom, refreshBeehiveRoom } from "./MainUIBeehiveRoom";
 import { openLivestockDialog } from "./MainUILivestockRooms";
-import { openGreenhouseDialog, renderInteriorFillerLayer } from "./MainUIPlantRooms";
+import { openGreenhouseDialog, refreshPlantRoomSlot, renderInteriorFillerLayer, isPlantRoomPotReady } from "./MainUIPlantRooms";
 import { BEEHIVE_FEED_CARD_WIDTH, BEEHIVE_FEED_GAP, BEEHIVE_FEED_ICONS, BEEHIVE_FEED_PANEL_WIDTH, BEEHIVE_FEED_VIEWPORT_WIDTH, BEEHIVE_SLOT_NAMES, FLOWER_HOUSE_FLOWERS, FLOWER_HOUSE_GROWTH_ICONS, FLOWER_HOUSE_SEED_ICONS, createFlowerHouseSeedShelf, createFlowerOptionScroller, drawBeehiveCardProgress, drawBeehiveFeedCard, getBeehiveFeedLayout, getBeehiveHoneyIconKey, productionRatio, rebuildBeehiveSceneControls, rebuildFlowerHouseSceneControls, refreshVisibleBeehiveHarvestAnimations, setFlowerHarvestAnimation, updateSceneInteractionBadge } from "./MainUIRoomControls";
-import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_TITLE_X, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_FLOWER_ROW_Y, FARM_BUILDING_HIVE_ROW_Y, FARM_BUILDING_OPTION_ROW_Y, FARM_BUILDING_TITLE_SHADOW_Y, FARM_BUILDING_TITLE_TEXT_Y, PRODUCTION_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, isLivestockBuilding, isProductionSceneBuilding } from "../farm/MainUILandShared";
+import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_FLOWER_ROW_Y, FARM_BUILDING_HIVE_ROW_Y, FARM_BUILDING_OPTION_ROW_Y, PRODUCTION_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, isLivestockBuilding, isProductionSceneBuilding } from "../farm/MainUILandShared";
 
 
 
@@ -48,6 +49,10 @@ export function handleOccupiedBuilding(ui: any, slotId: number) {
   const block = land.getBuildingSlot(slotId);
   if (!block?.buildingId) return;
   const building = getItem(block.buildingId);
+  if (isUtilityRoomBuilding(block.buildingId)) {
+    openUtilityRoom(ui, slotId, block.buildingId, id => handleOccupiedBuilding(ui, id));
+    return;
+  }
   if (block.buildingId === "fourSeasonGreenhouse") {
     openGreenhouseDialog(ui, slotId);
     return;
@@ -119,6 +124,20 @@ export function closeProductionSceneDialog(ui: any) {
 }
 
 
+const flowerLastTick = new WeakMap<Node, number>();
+
+function openPlacedFlowerHouse(ui: any) {
+  const garden = LandSystem.getInstance().getBuildingSlots()
+    .find(slot => slot.buildingId === "garden" && slot.state === "occupied");
+  if (!garden) {
+    ui.toast("还没有花房，请先在牧场建造");
+    return;
+  }
+  // Replace the current production room in one call; do not schedule its
+  // close tween, which would otherwise clear the new room on completion.
+  openProductionSceneDialog(ui, garden.id);
+}
+
 export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
   const land = LandSystem.getInstance();
   const slot = land.getBuildingSlot(buildingSlotId);
@@ -160,7 +179,7 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
 
   const dialog = new Node("ProductionSceneDialog");
   dialog.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
-  dialog.setPosition(FARM_BUILDING_DIALOG_X, 0);
+  dialog.setPosition(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y);
   const dialogOpacity = dialog.addComponent(UIOpacity);
   dialogOpacity.opacity = 0;
   dialog
@@ -171,43 +190,20 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
   (dialog as any).__buildingSlotId = buildingSlotId;
   ui.dialogRoot.addChild(dialog);
 
-  const background = new Node("ProductionSceneBackground");
-  background.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
-  ui.applyUiIcon(scene.background, background);
-  dialog.addChild(background);
-  renderInteriorFillerLayer(ui, dialog, slot.buildingId, buildingSlotId);
-  if (slot.buildingId === "garden") createFlowerHouseSeedShelf(ui, dialog);
+  if (slot.buildingId === "garden") {
+    const background = new Node("ProductionSceneBackground");
+    background.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
+    ui.applyUiIcon(scene.background, background);
+    dialog.addChild(background);
+    renderInteriorFillerLayer(ui, dialog, "garden", buildingSlotId);
+    createFlowerHouseSeedShelf(ui, dialog);
+  } else {
+    mountBeehiveRoom(ui, dialog, buildingSlotId,
+      id => openBeehiveSpeedUpDialog(ui, dialog, buildingSlotId, id),
+      () => openPlacedFlowerHouse(ui));
+  }
 
-  const titleRoot = new Node("ProductionSceneTitle");
-  titleRoot.addComponent(UITransform).setContentSize(226, 48);
-  titleRoot.setPosition(FARM_BUILDING_DIALOG_TITLE_X, scene.titleY);
-  const titleShadow = ui.makeLabel(
-    scene.title,
-    27,
-    new Color(86, 40, 24, 150),
-    true,
-    0,
-    FARM_BUILDING_TITLE_SHADOW_Y,
-    226,
-    48,
-  );
-  titleShadow.getComponent(Label)!.lineHeight = 34;
-  titleRoot.addChild(titleShadow);
-  const titleLabel = ui.makeLabel(
-    scene.title,
-    27,
-    new Color(88, 45, 24),
-    true,
-    0,
-    FARM_BUILDING_TITLE_TEXT_Y,
-    226,
-    48,
-  );
-  titleLabel.getComponent(Label)!.lineHeight = 34;
-  const outline = titleLabel.addComponent(LabelOutline);
-  outline.color = new Color(255, 246, 225, 255);
-  outline.width = 4;
-  titleRoot.addChild(titleLabel);
+  const titleRoot = createFarmBuildingRoomTitle(ui, "ProductionSceneTitle", scene.title);
   dialog.addChild(titleRoot);
 
   const close = new Node("ProductionSceneClose");
@@ -217,7 +213,7 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
     );
-  close.setPosition(scene.closeX, scene.closeY);
+  close.setPosition(FARM_BUILDING_DIALOG_CLOSE.x, FARM_BUILDING_DIALOG_CLOSE.y);
   attachSceneCloseArt(close);
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
@@ -225,7 +221,7 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
   });
   dialog.addChild(close);
 
-  if (SHOW_LEGACY_INTERIOR_CONTENT) {
+  if (SHOW_LEGACY_INTERIOR_CONTENT && slot.buildingId === "garden") {
     const content = new Node("ProductionSceneContent");
     content.addComponent(UITransform).setContentSize(FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_HEIGHT);
     content.setPosition(0, FARM_BUILDING_CONTENT_Y);
@@ -1196,57 +1192,24 @@ export function openBeehiveSpeedUpDialog(
   beehiveSlotId: number,
 ) {
   const land = LandSystem.getInstance();
-  const diamondCost = GameValues.SPEEDUP_DIAMOND;
-  const complete = () => {
-    if (!land.finishBeehiveSlot(buildingSlotId, beehiveSlotId)) {
-      ui.toast("该蜂巢当前无法加速");
-      return;
-    }
-    updateBeehiveCardDynamicContent(ui, content, buildingSlotId, beehiveSlotId);
-    ui.toast("蜂蜜已经准备好了");
-  };
-  ui.showDialog(
-    "加速采蜜",
-    () => {
-      const current = land.getBeehiveSlotProduction(
-        buildingSlotId,
-        beehiveSlotId,
-      );
-      const ratio = current
-        ? Math.max(0, Math.min(1, 1 - current.remaining / current.duration))
-        : 0;
-      return `当前进度 ${Math.floor(ratio * 100)}%\n消耗钻石即可立即完成采蜜`;
+  if (ui.dialogRoot.getChildByName("CropMaturityDialog")) return;
+  const state = land.getBeehiveSlotProduction(buildingSlotId, beehiveSlotId);
+  if (!state || state.ready || state.isDelivering) return;
+  showPastureProductionSpeedUp(ui, {
+    title: "加速采蜜",
+    progressLabel: "采蜜进度",
+    prompt: "使用钻石或牧场加速券，装满当前蜂格",
+    progress: () => (land.getBeehiveSlotProduction(buildingSlotId, beehiveSlotId)?.progress ?? 0) * 100,
+    complete: () => land.finishBeehiveSlot(buildingSlotId, beehiveSlotId),
+    refresh: () => {
+      if (!refreshBeehiveRoom(content, true)) {
+        updateBeehiveCardDynamicContent(ui, content, buildingSlotId, beehiveSlotId);
+      }
     },
-    [
-      {
-        text: "",
-        image: "btnFlowerCancel",
-        imageWidth: 104,
-        imageHeight: 52,
-        compactGap: 18,
-        cb: () => {},
-      },
-      {
-        text: "",
-        image: "btnFlowerDiamondSpeedUp",
-        imageWidth: 136,
-        imageHeight: 52,
-        imageOffsetX: -6,
-        inlineIconEmbedded: true,
-        inlineText: `钻石加速 x${diamondCost}`,
-        cb: () => {
-          if (!GameManager.getInstance().spendDiamond(diamondCost)) {
-            ui.toast("钻石不足");
-            return;
-          }
-          complete();
-        },
-      },
-    ],
-    true,
-    true,
-    true,
-  );
+    successText: "蜂格已满，可以倒入收蜜瓶",
+    finishedText: "该蜂格当前无需加速",
+    preserveExisting: true,
+  });
 }
 
 
@@ -1255,27 +1218,15 @@ export function collectBeehiveSlot(
   content: Node,
   buildingSlotId: number,
   beehiveSlotId: number,
-  source: Node,
+  _source: Node,
 ) {
-  const product = LandSystem.getInstance().collectBeehiveSlot(
-    buildingSlotId,
-    beehiveSlotId,
-  );
-  if (!product) return;
-  InventorySystem.getInstance().addItem(product.itemId, product.count);
-  const animated = animateItemToInventory(
-    ui,
-    product.itemId,
-    product.count,
-    source.worldPosition.clone(),
-  );
-  ui.refreshPastureSlot(buildingSlotId);
-  // Collecting only changes this hive's jar, status and progress. Rebuilding
-  // the entire horizontal row resets its layout for one frame and causes the
-  // visible sideways jump.
+  const land = LandSystem.getInstance();
+  if (!land.transferBeehiveSlot(buildingSlotId, beehiveSlotId)) {
+    if (land.getBeehiveBottle(buildingSlotId)?.ready) ui.toast("收蜜瓶已满，请先收取");
+    return;
+  }
   updateBeehiveCardDynamicContent(ui, content, buildingSlotId, beehiveSlotId);
-  if (!animated)
-    ui.toast(`收获 ${ui.itemName(product.itemId)} x${product.count}`);
+  ui.toast("已倒入收蜜瓶");
 }
 
 
@@ -1368,24 +1319,29 @@ export function updateProductionSceneDialog(ui: any) {
   const dialog = ui.dialogRoot?.getChildByName("ProductionSceneDialog");
   const content = dialog?.getChildByName("ProductionSceneContent");
   const buildingSlotId = (dialog as any)?.__buildingSlotId;
-  if (!content || typeof buildingSlotId !== "number") return;
-  const building = LandSystem.getInstance().getBuildingSlot(buildingSlotId);
-  if (building?.buildingId === "garden") {
-    const currentSecond = Math.floor(Date.now() / 1000);
-    if ((content as any).__lastProductionRefreshSecond !== currentSecond) {
-      (content as any).__lastProductionRefreshSecond = currentSecond;
-      updateFlowerHouseDynamicContent(ui, content, buildingSlotId);
+  if (!dialog?.isValid || (dialog as any).__closing || typeof buildingSlotId !== "number") return;
+  if (refreshBeehiveRoom(dialog)) return;
+  const land = LandSystem.getInstance();
+  if (land.getBuildingSlot(buildingSlotId)?.buildingId === "garden") {
+    const second = Math.floor(Date.now() / 1000);
+    if (second === flowerLastTick.get(dialog)) return;
+    flowerLastTick.set(dialog, second);
+    const layer = dialog.getChildByName("InteriorFillerLayer");
+    for (const slot of land.getFlowerHouseSlots(buildingSlotId)) {
+      if (!slot.unlocked) continue;
+      const production = land.getFlowerHouseSlotProduction(buildingSlotId, slot.id);
+      const live = layer?.getChildByName(`FlowerHousePotGrowth_${slot.id}`);
+      const expected = slot.flowerId ? flowerHouseGrowthIconKey(slot.flowerId, production) : "";
+      const potReady = isPlantRoomPotReady(layer?.getChildByName(`PlantRoomSlot_${slot.id}`));
+      if ((expected ? (live as any)?.__flowerGrowthIconKey !== expected : !!live) ||
+          !!production?.ready !== potReady) {
+        refreshPlantRoomSlot(ui, dialog, "garden", buildingSlotId, slot.id);
+      }
     }
+    if (content) updateFlowerHouseDynamicContent(ui, content, buildingSlotId);
     return;
   }
-  if (building?.buildingId === "beehive") {
-    const currentSecond = Math.floor(Date.now() / 1000);
-    if ((content as any).__lastProductionRefreshSecond !== currentSecond) {
-      (content as any).__lastProductionRefreshSecond = currentSecond;
-      updateBeehiveDynamicContent(ui, content, buildingSlotId);
-    }
-    return;
-  }
+  if (!content) return;
   const production =
     LandSystem.getInstance().getBuildingProduction(buildingSlotId);
   if (!production) return;

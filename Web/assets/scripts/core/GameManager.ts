@@ -1,3 +1,4 @@
+import { HOUSE_DECOR, normalizeHouseLayout, type HouseLayout } from "../config/HouseDecorConfig";
 import { _decorator, Component, Node, ResolutionPolicy, resources, SpriteFrame, view } from 'cc';
 import { DataManager, SaveData } from './DataManager';
 import { EventManager } from './EventManager';
@@ -307,6 +308,7 @@ export class GameManager extends Component {
             this.nextLevelExp = Math.floor(GameValues.EXP_PER_LEVEL * Math.pow(GameValues.EXP_GROWTH_RATE, this.playerLevel - 1));
 
             InventorySystem.getInstance().loadFromSave(saveData.inventory || []);
+            InventorySystem.getInstance().loadWarehouseStock(saveData.warehouseStock);
             const resetGreenhouseUnlocks =
                 (saveData.greenhouseUnlockDataVersion || 0)
                 < GameManager.GREENHOUSE_UNLOCK_DATA_VERSION;
@@ -330,6 +332,13 @@ export class GameManager extends Component {
             // before MainUI renders so pasture returns to its four starter pads.
             LandSystem.getInstance().reset(GameValues.INITIAL_LAND);
         }
+        const savedDecor = new Set(Array.isArray(saveData?.unlockedHouseDecor) ? saveData.unlockedHouseDecor : []);
+        this.unlockedHouseDecor = new Set(HOUSE_DECOR.filter(decor => "starter" in decor || savedDecor.has(decor.id)).map(decor => decor.id));
+        // Old saves retain credit for collections recorded on existing buildings.
+        if ((saveData?.totalPastureCollectCount || 0) > 0) this.unlockHouseDecorFor("pasture");
+        for (const slot of LandSystem.getInstance().getBuildingSlots()) {
+            if ((slot.buildingCollectCount || 0) > 0) this.unlockHouseDecorFor("pasture", slot.buildingId);
+        }
         this.ensureDailyQuests();
         this.syncDiscoveredItems();
         this.evaluateAchievements();
@@ -350,11 +359,13 @@ export class GameManager extends Component {
             experience: this.experience,
             landBlocks: landSave.blocks,
             buildingSlots: landSave.buildingSlots,
+            unlockedHouseDecor: [...this.unlockedHouseDecor],
             greenhouseBlocks: landSave.greenhouseBlocks,
             greenhouseUnlockDataVersion: GameManager.GREENHOUSE_UNLOCK_DATA_VERSION,
             pastureUnlockedSlots: landSave.pastureUnlockedSlots,
             plantCounts: landSave.plantCounts,
             inventory: inventorySave.slots,
+            warehouseStock: InventorySystem.getInstance().getWarehouseStock(),
             activeCrafts: craftSave.activeCrafts,
             nextCraftId: craftSave.nextCraftId,
             maxCraftTables: craftSave.maxCraftTables,
@@ -421,6 +432,28 @@ export class GameManager extends Component {
         return false;
     }
 
+    private unlockedHouseDecor = new Set<string>();
+
+    getUnlockedHouseDecor(): ReadonlySet<string> {
+        return new Set(this.unlockedHouseDecor);
+    }
+
+    setHouseLayout(slotId: number, proposal: HouseLayout): boolean {
+        const layout = normalizeHouseLayout(proposal, this.unlockedHouseDecor);
+        if (!LandSystem.getInstance().setHouseLayout(slotId, layout)) return false;
+        this.requestSave();
+        return true;
+    }
+
+    private unlockHouseDecorFor(source: "crop" | "pasture", buildingId?: string) {
+        for (const decor of HOUSE_DECOR) {
+            if ((source === "crop" && "crop" in decor) ||
+                (source === "pasture" && ("pasture" in decor || ("building" in decor && decor.building === buildingId)))) {
+                this.unlockedHouseDecor.add(decor.id);
+            }
+        }
+    }
+
     private bindProgressEvents() {
         const evt = this.eventManager;
         evt.on('inventoryChanged', () => {
@@ -434,7 +467,8 @@ export class GameManager extends Component {
             this.evaluateAchievements();
             this.requestSave();
         });
-        evt.on('cropHarvested', (data: any) => { this.advanceTaskProgress('cropHarvested', data); this.evaluateAchievements(); this.requestSave(); });
+        evt.on('cropRemoved', () => this.requestSave());
+        evt.on('cropHarvested', (data: any) => { this.unlockHouseDecorFor('crop'); this.advanceTaskProgress('cropHarvested', data); this.evaluateAchievements(); this.requestSave(); });
         evt.on('craftStarted', () => this.requestSave());
         evt.on('craftCompleted', (data: any) => {
             this.totalCraftCount++;
@@ -446,7 +480,9 @@ export class GameManager extends Component {
         evt.on('landExpanded', (data: any) => { this.advanceTaskProgress('landExpanded', data); this.evaluateAchievements(); this.requestSave(); });
         evt.on('pastureExpanded', () => this.requestSave());
         evt.on('livestockGroomed', () => this.requestSave());
-        evt.on('buildingCollected', () => {
+        evt.on('beehiveBottled', () => this.requestSave());
+        evt.on('buildingCollected', (data?: { buildingId?: string }) => {
+            this.unlockHouseDecorFor('pasture', data?.buildingId);
             this.totalPastureCollectCount++;
             this.evaluateAchievements();
             this.requestSave();
@@ -723,6 +759,9 @@ export class GameManager extends Component {
             return CraftSystem.getInstance().getActiveCraftCount() > 0
                 ? '请在合成工坊的制作队列中使用合成加速券'
                 : '开始合成后，可在制作队列中使用合成加速券';
+        }
+        if (itemId === 'pastureSpeedTicket') {
+            return '请在牛棚、鸡舍、蜂窝或水井的生产加速面板使用牧场加速券';
         }
         if (itemId === 'cropSpeedTicket') {
             return '请点击农场或温室中生长中的作物使用农作物加速券';

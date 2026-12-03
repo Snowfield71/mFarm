@@ -22,6 +22,8 @@ jobs:
           python-version: "3.12"
       - name: Validate repository structure
         run: python scripts/check_repository.py
+      - name: Audit runtime asset paths
+        run: python Server/tools/audit_static_assets.py --strict
 
   server-tests:
     name: Rust server tests

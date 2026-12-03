@@ -29,6 +29,7 @@ import {
 } from "../../../config/ItemConfig";
 import {
   bindTaskStylePressFeedback,
+  drawTaskStyleCloseGlyph,
   fillRect,
   fillRoundRect,
   strokeRoundRect,
@@ -54,20 +55,10 @@ export const FARM_BUILDING_DIALOG_WIDTH = 336;
 
 export const FARM_BUILDING_DIALOG_HEIGHT = 602;
 
-// The regenerated 752 x 1359 frame moved the title band and flower centre
-// upward. Keep these anchors tied to the new raster rather than compensating
-// individual dialogs after scaling them to 336 x 602.
-export const FARM_BUILDING_TITLE_CENTER_SOURCE_Y = 90;
-
-// The generated floral frames do not share an identical flower centre even
-// after their outer cutout bounds are normalized. Keep one measured anchor per
-// frame so the close glyph is optically centred in both axes.
-export const FARM_BUILDING_CLOSE_CENTERS = {
-  chickenCoop: { x: 660, y: 114 },
-  barn: { x: 652, y: 114 },
-  garden: { x: 659, y: 116 },
-  greenhouse: { x: 658, y: 114 },
-  beehive: { x: 661, y: 118 },
+// Coordinates from the upper-left of every 752 x 1359 room image.
+export const FARM_BUILDING_INTERIOR_CHROME = {
+  title: { x: 376, y: 90 },
+  close: { x: 660, y: 114 },
 } as const;
 
 export const FARM_BUILDING_BOTTOM_PANEL_CENTER_SOURCE_Y = 1180;
@@ -89,31 +80,33 @@ export function interiorSourceYToDialog(sourceY: number): number {
 }
 
 
-// All five normalized masters share one top geometry. Derive title and close
-// positions from measured source pixels so image and interaction logic cannot
-// drift independently.
-export const FARM_BUILDING_DIALOG_TITLE_Y = interiorSourceYToDialog(
-  FARM_BUILDING_TITLE_CENTER_SOURCE_Y,
-);
+export const FARM_BUILDING_DIALOG_TITLE_X = interiorSourceXToDialog(FARM_BUILDING_INTERIOR_CHROME.title.x);
+export const FARM_BUILDING_DIALOG_TITLE_Y = interiorSourceYToDialog(FARM_BUILDING_INTERIOR_CHROME.title.y);
+export const FARM_BUILDING_DIALOG_CLOSE = {
+  x: interiorSourceXToDialog(FARM_BUILDING_INTERIOR_CHROME.close.x),
+  y: interiorSourceYToDialog(FARM_BUILDING_INTERIOR_CHROME.close.y),
+} as const;
 
-export const FARM_BUILDING_DIALOG_TITLE_X = 2;
-
-// Cocos labels have more visual weight below their typographic origin. Raise
-// both layers together so the visible glyph bounds, rather than the font box,
-// are vertically centred inside the cream title plaque.
-export const FARM_BUILDING_TITLE_TEXT_Y = 4;
-
-export const FARM_BUILDING_TITLE_SHADOW_Y = 1;
-
-export function interiorCloseCenterToDialog(scene: keyof typeof FARM_BUILDING_CLOSE_CENTERS) {
-  const center = FARM_BUILDING_CLOSE_CENTERS[scene];
-  return {
-    x: interiorSourceXToDialog(center.x),
-    y: interiorSourceYToDialog(center.y),
-  };
+/** Anchor all room titles at the measured centre of the blank plaque. */
+export function createFarmBuildingRoomTitle(
+  ui: { makeLabel(text: string, size: number, color: Color, bold: boolean, x: number, y: number, w: number, h: number): Node },
+  name: string,
+  text: string,
+): Node {
+  const root = new Node(name);
+  root.addComponent(UITransform).setContentSize(226, 48);
+  root.setPosition(FARM_BUILDING_DIALOG_TITLE_X, FARM_BUILDING_DIALOG_TITLE_Y);
+  const shadow = ui.makeLabel(text, 27, new Color(86, 40, 24, 150), true, 0, -3, 226, 48);
+  shadow.getComponent(Label)!.lineHeight = 34;
+  root.addChild(shadow);
+  const face = ui.makeLabel(text, 27, new Color(88, 45, 24), true, 0, 0, 226, 48);
+  face.getComponent(Label)!.lineHeight = 34;
+  const outline = face.addComponent(LabelOutline);
+  outline.color = new Color(255, 246, 225, 255);
+  outline.width = 4;
+  root.addChild(face);
+  return root;
 }
-
-export const FARM_BUILDING_GREENHOUSE_CLOSE = interiorCloseCenterToDialog("greenhouse");
 
 export const FARM_BUILDING_DIALOG_BOTTOM_PANEL_CENTER_Y = interiorSourceYToDialog(
   FARM_BUILDING_BOTTOM_PANEL_CENTER_SOURCE_Y,
@@ -129,6 +122,7 @@ export const GREENHOUSE_SEED_PANEL_CENTER_Y = interiorSourceYToDialog(1179);
 export const FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE = 40;
 
 export const FARM_BUILDING_DIALOG_X = 0;
+export const FARM_BUILDING_DIALOG_Y = 0;
 
 export const SHOW_LEGACY_INTERIOR_CONTENT = false;
 
@@ -144,17 +138,9 @@ export function attachSceneCloseArt(close: Node) {
   const art = new Node("SceneCloseArt");
   art.addComponent(UITransform).setContentSize(26, 26);
   art.setPosition(0, 0);
-  const graphics = art.addComponent(Graphics);
-  graphics.lineWidth = 3.4;
-  graphics.strokeColor = new Color(104, 52, 28, 255);
-  const radius = 6;
-  graphics.moveTo(-radius, radius);
-  graphics.lineTo(radius, -radius);
-  graphics.moveTo(radius, radius);
-  graphics.lineTo(-radius, -radius);
-  graphics.stroke();
+  drawTaskStyleCloseGlyph(art.addComponent(Graphics));
   close.addChild(art);
-  bindTaskStylePressFeedback(close);
+  bindTaskStylePressFeedback(close, art);
 }
 
 
@@ -166,21 +152,7 @@ export type InteriorFillerScene =
   | "greenhouse";
 
 
-/**
- * Shared geometry measured from the 752 x 1359 building-scene master and
- * converted to the 336 x 602 dialog coordinate system.
- *
- * Source measurements after the five scene rasters were normalized:
- * - title-band visual centre: y = 145 -> dialog y = 237
- * - right flower centre: (650, 185) -> dialog (122, 219)
- * - lower-panel outer top/base: y = 916..1278 -> dialog y = -105..-265
- * - lower-panel inner top/base: y = 950..1244 -> dialog y = -120..-250
- * - lower-panel inner sides: x = 50..702 -> dialog x = -146..146
- *
- * Every scene keeps the lower option strip at the same baseline. The primary
- * row above it is intentionally scene-specific, so the interfaces share
- * rhythm without becoming the same two scrolling rows with different art.
- */
+// The lower HUD follows each room's functional layout, not its header anchors.
 export const FARM_BUILDING_CONTENT_Y = -9;
 
 export const FARM_BUILDING_OPTION_ROW_Y = -224;
@@ -208,19 +180,13 @@ export const LIVESTOCK_SCENES: Record<
   LivestockBuildingId,
   {
     title: string;
-    titleY: number;
     background: string;
-    closeX: number;
-    closeY: number;
     hotspots: Array<{ x: number; y: number; width: number; height: number }>;
   }
 > = {
   chickenCoop: {
     title: "温馨鸡舍",
-    titleY: FARM_BUILDING_DIALOG_TITLE_Y,
     background: "chickenCoopDialogBg",
-    closeX: interiorCloseCenterToDialog("chickenCoop").x,
-    closeY: interiorCloseCenterToDialog("chickenCoop").y,
     hotspots: [
       { x: -58, y: 52, width: 78, height: 82 },
       { x: 68, y: 8, width: 82, height: 86 },
@@ -229,10 +195,7 @@ export const LIVESTOCK_SCENES: Record<
   },
   barn: {
     title: "阳光牛棚",
-    titleY: FARM_BUILDING_DIALOG_TITLE_Y,
     background: "barnDialogBg",
-    closeX: interiorCloseCenterToDialog("barn").x,
-    closeY: interiorCloseCenterToDialog("barn").y,
     hotspots: [
       // Measured from the completely redrawn 752 x 1359 barn master. The
       // wider hit areas follow each adult cow while staying clear of the
@@ -248,25 +211,16 @@ export const PRODUCTION_SCENES: Record<
   ProductionSceneBuildingId,
   {
     title: string;
-    titleY: number;
     background: string;
-    closeX: number;
-    closeY: number;
   }
 > = {
   garden: {
     title: "缤纷花房",
-    titleY: FARM_BUILDING_DIALOG_TITLE_Y,
     background: "flowerHouseDialogBg",
-    closeX: interiorCloseCenterToDialog("garden").x,
-    closeY: interiorCloseCenterToDialog("garden").y,
   },
   beehive: {
     title: "甜蜜蜂窝",
-    titleY: FARM_BUILDING_DIALOG_TITLE_Y,
     background: "beehiveDialogBg",
-    closeX: interiorCloseCenterToDialog("beehive").x,
-    closeY: interiorCloseCenterToDialog("beehive").y,
   },
 };
 

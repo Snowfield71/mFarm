@@ -23,6 +23,7 @@ import {
 } from "../../utils/UIDraw";
 
 const CROP_SPEED_TICKET_ID = "cropSpeedTicket";
+export const PASTURE_SPEED_TICKET_ID = "pastureSpeedTicket";
 
 type CropMaturityDialogOptions = {
   title: string;
@@ -31,6 +32,14 @@ type CropMaturityDialogOptions = {
   refresh: () => void;
   successText: string;
   preserveExisting?: boolean;
+  progressLabel?: string;
+  prompt?: string;
+  diamondAction?: string;
+  finishedText?: string;
+  diamondOnly?: boolean;
+  ticketId?: string;
+  ticketAction?: string;
+  ticketMissingText?: string;
 };
 
 type MaturityPayment = "diamond" | "ticket";
@@ -69,6 +78,9 @@ export function showCropMaturityDialog(
 ) {
   const preserveExisting = options.preserveExisting ?? false;
   const diamondCost = GameValues.SPEEDUP_DIAMOND;
+  const progressCaption = options.progressLabel ?? "生长进度";
+  const ticketId = options.ticketId ?? CROP_SPEED_TICKET_ID;
+  let closing = false;
   if (!preserveExisting) ui.dialogRoot.removeAllChildren();
   ui.dialogRoot.active = true;
 
@@ -142,7 +154,7 @@ export function showCropMaturityDialog(
   );
 
   const progressLabel = ui.makeLabel(
-    "生长进度 0%",
+    progressCaption + " 0%",
     14,
     new Color(101, 83, 53, 255),
     true,
@@ -169,7 +181,7 @@ export function showCropMaturityDialog(
   panel.addChild(progressTrack);
 
   const prompt = ui.makeLabel(
-    "选择钻石或加速券，立即完成本次生长",
+    options.prompt ?? "选择钻石或加速券，立即完成本次生长",
     13,
     new Color(126, 96, 60, 255),
     false,
@@ -195,7 +207,7 @@ export function showCropMaturityDialog(
 
     const icon =
       payment === "ticket"
-        ? ui.createItemIcon(CROP_SPEED_TICKET_ID, 34, true)
+        ? ui.createItemIcon(ticketId, 34, true)
         : new Node(`${name}Icon`);
     if (payment !== "ticket") {
       icon.addComponent(UITransform).setContentSize(34, 34);
@@ -243,6 +255,8 @@ export function showCropMaturityDialog(
 
     card.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
       event?.stopPropagation?.();
+      if (closing) return;
+      closing = true;
       tween(card)
         .to(0.07, { scale: new Vec3(0.94, 0.94, 1) }, { easing: "quadOut" })
         .to(0.1, { scale: Vec3.ONE }, { easing: "backOut" })
@@ -257,17 +271,17 @@ export function showCropMaturityDialog(
 
   const diamondCard = createOptionCard(
     "DiamondMaturityCard",
-    -71,
+    options.diamondOnly ? 0 : -71,
     "diamond",
-    "钻石催熟",
+    options.diamondAction ?? "钻石催熟",
     `消耗 ${diamondCost} 钻石`,
     "diamond",
   );
-  const ticketCard = createOptionCard(
+  const ticketCard = options.diamondOnly ? null : createOptionCard(
     "TicketMaturityCard",
     71,
-    CROP_SPEED_TICKET_ID,
-    "加速券催熟",
+    ticketId,
+    options.ticketAction ?? "加速券催熟",
     "消耗 1 张",
     "ticket",
   );
@@ -301,25 +315,25 @@ export function showCropMaturityDialog(
     const inventory = InventorySystem.getInstance();
     const game = GameManager.getInstance();
     if (payment === "diamond" && game.diamond < diamondCost) {
-      ui.toast("钻石不足，还不能使用钻石催熟");
+      ui.toast(options.diamondOnly ? "钻石不足" : "钻石不足，还不能使用钻石催熟");
       return;
     }
     if (
       payment === "ticket" &&
-      !inventory.hasItems(CROP_SPEED_TICKET_ID, 1)
+      !inventory.hasItems(ticketId, 1)
     ) {
-      ui.toast("加速券不足，请先获取农作物加速券");
+      ui.toast(options.ticketMissingText ?? "加速券不足，请先获取农作物加速券");
       return;
     }
     if (!options.complete()) {
-      ui.toast("该植物已经结束生长，无需再次加速");
+      ui.toast(options.finishedText ?? "该植物已经结束生长，无需再次加速");
       return;
     }
     if (payment === "diamond") {
       game.spendDiamond(diamondCost);
       ui.refreshTopBar();
     } else {
-      inventory.removeItem(CROP_SPEED_TICKET_ID, 1);
+      inventory.removeItem(ticketId, 1);
     }
     options.refresh();
     ui.toast(options.successText);
@@ -366,7 +380,7 @@ export function showCropMaturityDialog(
     const inventory = InventorySystem.getInstance();
     const game = GameManager.getInstance();
     const progress = Math.max(0, Math.min(100, options.progress()));
-    progressLabel.getComponent(Label)!.string = `生长进度 ${Math.floor(progress)}%`;
+    progressLabel.getComponent(Label)!.string = `${progressCaption} ${Math.floor(progress)}%`;
 
     drawCatalogStyleProgress(
       progressTrack,
@@ -379,7 +393,7 @@ export function showCropMaturityDialog(
       false,
     );
 
-    const ticketCount = inventory.getItemCount(CROP_SPEED_TICKET_ID);
+    const ticketCount = inventory.getItemCount(ticketId);
     refreshCard(
       diamondCard,
       game.diamond >= diamondCost,
@@ -389,7 +403,7 @@ export function showCropMaturityDialog(
       new Color(226, 247, 255, 255),
       new Color(80, 163, 194, 255),
     );
-    refreshCard(
+    if (ticketCard) refreshCard(
       ticketCard,
       ticketCount >= 1,
       ticketCount >= 1
@@ -407,4 +421,20 @@ export function showCropMaturityDialog(
   tween(panel)
     .to(0.18, { scale: Vec3.ONE }, { easing: "backOut" })
     .start();
+}
+
+export function showPastureProductionSpeedUp(ui: any, options: CropMaturityDialogOptions) {
+  if (ui.dialogRoot.getChildByName("CropMaturityDialog") ||
+      ui.dialogRoot.getChildByName("DialogOverlay")) return;
+  showCropMaturityDialog(ui, {
+    preserveExisting: true,
+    progressLabel: "生产进度",
+    prompt: "使用钻石或牧场加速券，立即完成",
+    diamondAction: "钻石加速",
+    ticketAction: "牧场加速券",
+    finishedText: "该生产已完成或当前无法加速",
+    ...options,
+    ticketId: PASTURE_SPEED_TICKET_ID,
+    ticketMissingText: "牧场加速券不足，可到集市工具区购买",
+  });
 }

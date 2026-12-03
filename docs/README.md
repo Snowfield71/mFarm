@@ -8,8 +8,10 @@
 
 ## 工程与美术
 
+- [开发硬性要求与返工防线](development-gates.md)
 - [技术架构](technical-architecture.md)
 - [美术设计规范](art-design.md)
+- [室内外观映射与采光验收](interior-lighting.md)
 - [后端静态资源使用审计](static-asset-usage.md)
 
 ## 归档

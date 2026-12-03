@@ -161,6 +161,7 @@ export function playDemolitionAnimation(
   tile: Node | undefined,
   visual: Node | null | undefined,
   onComplete: () => void,
+  tool: "entryShovel" | "entryHammer" = "entryShovel",
 ) {
   if (!tile || !visual) {
     onComplete();
@@ -172,7 +173,7 @@ export function playDemolitionAnimation(
   shovel.addComponent(UITransform).setContentSize(44, 44);
   shovel.setPosition(21, 30);
   shovel.angle = 28;
-  ui.applyUiIcon("entryShovel", shovel);
+  ui.applyUiIcon(tool, shovel);
   tile.addChild(shovel);
   shovel.setSiblingIndex(tile.children.length - 1);
 
@@ -799,7 +800,7 @@ export function updatePastureCollectAllButton(ui: any) {
   if (!button) return;
   const land = LandSystem.getInstance();
   const ready = land.getBuildingSlots().some((slot) =>
-    isLivestockBuilding(slot.buildingId)
+    slot.buildingId !== "well" && (isLivestockBuilding(slot.buildingId)
       ? land
           .getLivestockSlots(slot.id)
           .some(
@@ -807,7 +808,7 @@ export function updatePastureCollectAllButton(ui: any) {
               productionSlot.unlocked &&
               !!land.getLivestockSlotProduction(slot.id, productionSlot.id)?.ready,
           )
-      : !!land.getBuildingProduction(slot.id)?.ready,
+      : !!land.getBuildingProduction(slot.id)?.ready),
   );
   updateSideCollectButtonVisual(
     ui,
@@ -824,6 +825,7 @@ export function collectAllPastureProducts(ui: any) {
   const collected = new Map<string, number>();
   let rewardAnimated = false;
   for (const slot of land.getBuildingSlots()) {
+    if (slot.buildingId === "well") continue; // Water is collected by the well crank.
     const tile = ui.pastureTiles.find(
       (candidate: Node) => candidate.name === `Pasture_${slot.id}`,
     );
@@ -861,7 +863,6 @@ export function collectAllPastureProducts(ui: any) {
     ui.toast("当前没有可收取的牧场产物");
     return;
   }
-  ui.refreshPasture();
   const summary = Array.from(collected.entries())
     .map(([id, count]) => `${ui.itemName(id)} x${count}`)
     .join("、");

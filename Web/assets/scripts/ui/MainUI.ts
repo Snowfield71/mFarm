@@ -206,7 +206,7 @@ export class MainUI extends Component {
     private applyEditBoxTextColor(editBox: EditBox, color: Color, placeholderColor: Color) {
         return MainUIDialogs.applyEditBoxTextColor(this, editBox, color, placeholderColor);
     }
-    private showDialog(title: string, message: string | (() => string), buttons: Array<{ text: string; cb: () => void; image?: string; icon?: string; imageWidth?: number; imageHeight?: number; imageOffsetX?: number; inlineText?: string; inlineIconEmbedded?: boolean; compactGap?: number; background?: { fill: Color; stroke: Color; radius?: number } }>, showMask = true, preserveExisting = false, compactButtons = false) {
+    private showDialog(title: string, message: string | (() => string), buttons: MainUIDialogs.DialogButtonOptions[], showMask = true, preserveExisting = false, compactButtons = false) {
         return MainUIDialogs.showDialog(this, title, message, buttons, showMask, preserveExisting, compactButtons);
     }
     private showTitleDialog(category?: 'level' | 'achievement') {

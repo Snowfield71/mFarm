@@ -1635,6 +1635,17 @@ export const ITEM_DB: Record<string, ItemDef> = {
     rarity: 3,
     iconColor: "#8BCF4A",
   },
+  pastureSpeedTicket: {
+    id: "pastureSpeedTicket",
+    name: "牧场加速券",
+    category: ItemCategory.TOOL,
+    description: "立即完成牛棚、鸡舍、蜂窝或水井的一次生产；鸡舍仅提前产出下一枚蛋",
+    sellPrice: 0,
+    buyPrice: 100,
+    unlockLevel: 4,
+    rarity: 3,
+    iconColor: "#F5AE3D",
+  },
   doubleHarvestCard: {
     id: "doubleHarvestCard",
     name: "双倍收获卡",

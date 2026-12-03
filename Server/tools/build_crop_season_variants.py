@@ -17,8 +17,7 @@ import numpy as np
 from PIL import Image
 
 
-ROOT = Path(__file__).resolve().parents[2]
-ITEMS = ROOT / "Server" / "assets" / "textures" / "items"
+from crop_source_paths import ROOT, RUNTIME_ITEMS, SOURCE_ITEMS, sheet_directory
 CONFIG = ROOT / "Web" / "assets" / "scripts" / "config" / "ItemConfig.ts"
 SEASONS = ("spring", "summer", "autumn", "winter")
 
@@ -98,11 +97,13 @@ def alpha_bbox_per_stage(image: Image.Image) -> list[tuple[int, int, int, int] |
 
 def main() -> None:
     configured = configured_crop_seasons()
-    manifest: dict[str, object] = {"version": 1, "crops": {}}
+    manifest: dict[str, object] = {"version": 2, "pathsRelativeTo": "repository", "crops": {}}
     generated = 0
 
-    for base in sorted(ITEMS.glob("**/item_*_stages.png")):
+    for base in sorted([*RUNTIME_ITEMS.glob("**/item_*_stages.png"), *SOURCE_ITEMS.glob("**/item_*_stages.png")]):
         crop_id = base.name[len("item_") : -len("_stages.png")]
+        if base.parent != sheet_directory(base.parent.parent.name, crop_id):
+            continue
         configured_seasons = configured.get(crop_id)
         if not configured_seasons:
             continue
@@ -117,17 +118,18 @@ def main() -> None:
                 raise ValueError(f"Alpha/baseline changed for {crop_id}/{season}")
             destination = base.with_name(f"item_{crop_id}_stages_{season}.png")
             result.save(destination, optimize=True)
-            outputs[season] = destination.relative_to(ITEMS).as_posix()
+            outputs[season] = destination.relative_to(ROOT).as_posix()
             generated += 1
         manifest["crops"][crop_id] = {
             "configuredSeasons": configured_seasons,
             "variants": list(SEASONS),
-            "source": base.relative_to(ITEMS).as_posix(),
+            "source": base.relative_to(ROOT).as_posix(),
             "outputs": outputs,
             "stageAlphaBounds": baseline,
         }
 
-    manifest_path = ITEMS / "crop_season_variants_manifest.json"
+    SOURCE_ITEMS.mkdir(parents=True, exist_ok=True)
+    manifest_path = SOURCE_ITEMS / "crop_season_variants_manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Generated {generated} seasonal crop sheets for {len(manifest['crops'])} crops")
     print(manifest_path)

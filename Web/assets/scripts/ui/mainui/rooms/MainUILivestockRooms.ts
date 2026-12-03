@@ -4,7 +4,6 @@ import {
   Color,
   Graphics,
   Label,
-  LabelOutline,
   Mask,
   Node,
   ScrollView,
@@ -34,10 +33,10 @@ import {
   isSeasonAllowed,
 } from "../../../config/SeasonConfig";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
-import { renderInteriorFillerLayer } from "./MainUIPlantRooms";
 import { mountBarnRoom, playBarnFeedFlight, refreshBarnRoom } from "./MainUIBarnRoom";
+import { getChickenMemberPreview, mountChickenRoom, playChickenMemberArrival, refreshChickenRoom } from "./MainUIChickenRoom";
 import { createFlowerOptionScroller, createSceneInteractionBadge, productionRatio, updateSceneInteractionBadge } from "./MainUIRoomControls";
-import { FARM_BUILDING_CHICKEN_ROW_Y, FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_TITLE_X, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_OPTION_ROW_Y, FARM_BUILDING_TITLE_SHADOW_Y, FARM_BUILDING_TITLE_TEXT_Y, LIVESTOCK_FEEDS, LIVESTOCK_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, isLivestockBuilding } from "../farm/MainUILandShared";
+import { FARM_BUILDING_CHICKEN_ROW_Y, FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_OPTION_ROW_Y, LIVESTOCK_FEEDS, LIVESTOCK_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, isLivestockBuilding } from "../farm/MainUILandShared";
 
 
 
@@ -91,7 +90,7 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
   const dialog = new Node("LivestockDialog");
   dialog.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
   // Keep the livestock scenes on the exact same modal Y axis as greenhouse.
-  dialog.setPosition(FARM_BUILDING_DIALOG_X, 0);
+  dialog.setPosition(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y);
   const dialogOpacity = dialog.addComponent(UIOpacity);
   dialogOpacity.opacity = 0;
   dialog
@@ -102,47 +101,14 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
   (dialog as any).__livestockBuildingId = slot.buildingId;
   ui.dialogRoot.addChild(dialog);
 
-  const background = new Node("LivestockDialogBackground");
-  background.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
-  background.setPosition(0, 0);
-  ui.applyUiIcon(scene.background, background);
-  dialog.addChild(background);
-  // Barn cows are selected directly in the scene and controlled by one shared
-  // bottom panel, so the legacy four generic action cards are omitted there.
-  if (slot.buildingId !== "barn") {
-    renderInteriorFillerLayer(ui, dialog, slot.buildingId, buildingSlotId);
+  if (slot.buildingId !== "chickenCoop") {
+    const background = new Node("LivestockDialogBackground");
+    background.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
+    ui.applyUiIcon(scene.background, background);
+    dialog.addChild(background);
   }
 
-  const titleRoot = new Node("LivestockTitle");
-  titleRoot.addComponent(UITransform).setContentSize(226, 48);
-  titleRoot.setPosition(FARM_BUILDING_DIALOG_TITLE_X, scene.titleY);
-  const titleShadow = ui.makeLabel(
-    scene.title,
-    27,
-    new Color(86, 40, 24, 150),
-    true,
-    0,
-    FARM_BUILDING_TITLE_SHADOW_Y,
-    226,
-    48,
-  );
-  titleShadow.getComponent(Label)!.lineHeight = 34;
-  titleRoot.addChild(titleShadow);
-  const titleLabel = ui.makeLabel(
-    scene.title,
-    27,
-    new Color(88, 45, 24),
-    true,
-    0,
-    FARM_BUILDING_TITLE_TEXT_Y,
-    226,
-    48,
-  );
-  titleLabel.getComponent(Label)!.lineHeight = 34;
-  const titleOutline = titleLabel.addComponent(LabelOutline);
-  titleOutline.color = new Color(255, 246, 225, 255);
-  titleOutline.width = 4;
-  titleRoot.addChild(titleLabel);
+  const titleRoot = createFarmBuildingRoomTitle(ui, "LivestockTitle", scene.title);
   dialog.addChild(titleRoot);
 
   const close = new Node("LivestockClose");
@@ -152,7 +118,7 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
     );
-  close.setPosition(scene.closeX, scene.closeY);
+  close.setPosition(FARM_BUILDING_DIALOG_CLOSE.x, FARM_BUILDING_DIALOG_CLOSE.y);
   // The floral artwork stays clean; all livestock close symbols are rendered
   // by code in the same position and style as the greenhouse close symbol.
   attachSceneCloseArt(close);
@@ -166,6 +132,12 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
     mountBarnRoom(ui, dialog, buildingSlotId, (cowId, cowName) =>
       openChickenFeedDialog(ui, dialog, buildingSlotId, cowId, cowName),
     );
+  } else if (slot.buildingId === "chickenCoop") {
+    mountChickenRoom(ui, dialog, buildingSlotId, {
+      collectAll: (source) => collectChickenRoomEggs(ui, dialog, buildingSlotId, source),
+      collect: (id, source) => collectLivestockProduct(ui, buildingSlotId, id, source),
+      join: (id) => requestLivestockSlotUnlock(ui, buildingSlotId, id),
+    });
   } else if (SHOW_LEGACY_INTERIOR_CONTENT) {
     const content = new Node("LivestockDialogContent");
     content.addComponent(UITransform).setContentSize(FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_HEIGHT);
@@ -384,11 +356,11 @@ export function renderLivestockDialogContent(ui: any, content: Node) {
       drawChickenEggProgress(progress, production);
       cell.addChild(progress);
     } else {
-      const chickArt = new Node("LockedChick");
-      chickArt.addComponent(UITransform).setContentSize(28, 28);
-      chickArt.setPosition(0, 4);
-      ui.applyUiIcon("chickenLockedChick", chickArt);
-      cell.addChild(chickArt);
+      const preview = new Node("IncomingHenPreview");
+      preview.addComponent(UITransform).setContentSize(27, 32);
+      preview.setPosition(0, 4);
+      ui.applyUiIcon(getChickenMemberPreview(productionSlot.id)?.art ?? "chickenEmptyStrawNest", preview);
+      cell.addChild(preview);
       const lockArt = new Node("LockedSlotLock");
       lockArt.addComponent(UITransform).setContentSize(14, 14);
       lockArt.setPosition(29, 29);
@@ -396,7 +368,7 @@ export function renderLivestockDialogContent(ui: any, content: Node) {
       cell.addChild(lockArt);
       cell.addChild(
         ui.makeLabel(
-          "扩建栏位",
+          "迎接成员",
           10,
           new Color(98, 67, 43),
           true,
@@ -420,7 +392,7 @@ export function renderLivestockDialogContent(ui: any, content: Node) {
       );
       cell.addChild(
         ui.makeLabel(
-          "解锁新鸡位",
+          "新成员待加入",
           9,
           new Color(113, 72, 35),
           true,
@@ -603,8 +575,6 @@ export function openChickenFeedDialog(
   let confirming = false;
   let foodOrigin: Vec3 | undefined;
   const feedIcons = new Map<string, Node>();
-  const feedButtonWidth = 106;
-  const feedButtonHeight = 50;
   const inventory = InventorySystem.getInstance();
   const availableFeeds = LIVESTOCK_FEEDS.filter(
     (feed) => inventory.getItemCount(feed.itemId) > 0,
@@ -617,17 +587,14 @@ export function openChickenFeedDialog(
     [
       {
         text: "稍后",
-        imageWidth: feedButtonWidth,
-        imageHeight: feedButtonHeight,
-        compactGap: 14,
-        image: "barnFeedLaterGray",
+        skin: "neutral",
+        buttonY: -80,
         cb: () => {},
       },
       {
         text: "喂养",
-        imageWidth: feedButtonWidth,
-        imageHeight: feedButtonHeight,
-        image: "barnFeedConfirmGreen",
+        skin: "confirm",
+        buttonY: -80,
         cb: () => {
           if (confirming) return;
           confirming = true;
@@ -662,13 +629,6 @@ export function openChickenFeedDialog(
     .find((child) => child.getComponent(Label)?.string === feedDialogTitle)
     ?.setPosition(0, 86);
   popup.getChildByName("DialogMessage")?.setPosition(0, 54);
-  // Both PNGs already contain their labels. Move only the raster and matching hit area.
-  [0, 1].forEach((index) => {
-    const x = index === 0 ? -60 : 60;
-    popup.getChildByName(`ButtonArt_${index}`)?.setPosition(x, -80);
-    popup.getChildByName(`Button_${index}`)?.setPosition(x, -80);
-  });
-
   const viewport = new Node("ChickenFeedViewport");
   viewport.addComponent(UITransform).setContentSize(248, 82);
   viewport.setPosition(0, -5);
@@ -778,34 +738,68 @@ export function requestLivestockSlotUnlock(
 ) {
   const land = LandSystem.getInstance();
   const cost = land.getLivestockSlotUnlockCost(livestockSlotId);
-  ui.showDialog(
-    "扩建生产槽",
-    `消耗 ${cost} 金币解锁第 ${livestockSlotId + 1} 个生产槽`,
-    [
-      { text: "稍后", image: "btnGreenhouseUnlockLater", cb: () => {} },
-      {
-        text: "解锁",
-        image: "btnGreenhouseUnlockConfirm",
-        cb: () => {
-          const gm = GameManager.getInstance();
-          if (!gm.spendGold(cost)) {
-            ui.toast("金币不足");
-            return;
-          }
-          if (!land.unlockLivestockSlot(buildingSlotId, livestockSlotId)) {
-            gm.addGold(cost);
-            ui.toast("请按顺序解锁槽位");
-            return;
-          }
-          ui.refreshTopBar();
-          refreshLivestockDialog(ui);
-          ui.toast("新生产槽已解锁");
-        },
-      },
-    ],
-    true,
-    true,
-  );
+  const chicken = land.getBuildingSlot(buildingSlotId)?.buildingId === "chickenCoop";
+  if (ui.dialogRoot.getChildByName("DialogOverlay")) return;
+  const number = livestockSlotId + 1;
+  const member = chicken ? getChickenMemberPreview(livestockSlotId) : undefined;
+  const memberName = member?.name ?? "新成员";
+  const orderTip = chicken ? "请先迎接前一位成员" : "请按顺序解锁槽位";
+  const commit = () => {
+    const next = land.getLivestockSlots(buildingSlotId).find(slot => !slot.unlocked);
+    if (next?.id !== livestockSlotId) {
+      ui.toast(orderTip);
+      return;
+    }
+    const gm = GameManager.getInstance();
+    let shortage = false;
+    const register = (delayMs: number) => {
+      if (!gm.spendGold(cost)) {
+        shortage = true;
+        return false;
+      }
+      if (land.unlockLivestockSlot(buildingSlotId, livestockSlotId, delayMs)) return true;
+      gm.addGold(cost);
+      return false;
+    };
+    const dialog = ui.dialogRoot.getChildByName("LivestockDialog");
+    const joined = chicken ? playChickenMemberArrival(dialog, livestockSlotId, register) : register(0);
+    if (!joined) {
+      ui.toast(shortage ? "金币不足" : orderTip);
+      return;
+    }
+    ui.refreshTopBar();
+    if (!chicken) ui.toast("新生产槽已解锁");
+  };
+  if (!chicken) {
+    ui.showDialog("扩建生产槽", "消耗 " + cost + " 金币解锁第 " + number + " 个生产槽", [
+      { text: "稍后", skin: "neutral", cb: () => {} },
+      { text: "解锁", skin: "confirm", cb: commit },
+    ], true, true);
+    return;
+  }
+
+  if (land.getLivestockSlots(buildingSlotId).find(slot => !slot.unlocked)?.id !== livestockSlotId) {
+    ui.toast(orderTip);
+    return;
+  }
+  const title = "迎接新成员";
+  ui.showDialog(title, "让「" + memberName + "」加入鸡舍\n需要 " + cost + " 金币", [
+    { text: "稍后", skin: "neutral", buttonY: -76, cb: () => {} },
+    { text: "确认加入", skin: "confirm", buttonY: -76, cb: commit },
+  ], true, true, true);
+  const popup = ui.dialogRoot.getChildByName("DialogOverlay");
+  if (!popup) return;
+  popup.getComponent(UITransform)?.setContentSize(286, 224);
+  popup.getChildByName("DialogBackground")?.getComponent(UITransform)?.setContentSize(286, 224);
+  popup.children.find(child => child.getComponent(Label)?.string === title)?.setPosition(0, 79);
+  const message = popup.getChildByName("DialogMessage");
+  message?.setPosition(0, -22);
+  message?.getComponent(UITransform)?.setContentSize(226, 45);
+  const portrait = new Node("CoopIncomingMember");
+  portrait.addComponent(UITransform).setContentSize(50, 60);
+  portrait.setPosition(0, 32);
+  ui.applyUiIcon(member?.art ?? "chickenEmptyStrawNest", portrait);
+  popup.addChild(portrait);
 }
 
 
@@ -816,10 +810,8 @@ export function feedLivestockProduction(
   feedItemId: string,
 ): number {
   const land = LandSystem.getInstance();
-  const production = land.getLivestockSlotProduction(
-    buildingSlotId,
-    livestockSlotId,
-  );
+  if (land.getBuildingSlot(buildingSlotId)?.buildingId !== "barn") return 0;
+  const production = land.getLivestockSlotProduction(buildingSlotId, livestockSlotId);
   if (!production || production.ready) {
     ui.toast("当前产物已经可以收获");
     return 0;
@@ -843,31 +835,28 @@ export function feedLivestockProduction(
     inventory.addItem(feedItemId, 1);
     return 0;
   }
-  const dialog = ui.dialogRoot.getChildByName("LivestockDialog");
-  const content = dialog?.getChildByName("LivestockDialogContent");
-  const building = land.getBuildingSlot(buildingSlotId);
-  if (content && building?.buildingId === "chickenCoop") {
-    const countLabel = content
-      .getChildByName("ChickenFeedViewport")
-      ?.getChildByName("ChickenFeedContent")
-      ?.getChildByName(`ChickenFeed_${feedItemId}`)
-      ?.getChildByName("ChickenFeedCount")
-      ?.getComponent(Label);
-    if (countLabel) {
-      countLabel.string = `${ui.itemName(feedItemId)} ×${inventory.getItemCount(feedItemId)}`;
-    }
-    if (inventory.getItemCount(feedItemId) <= 0) {
-      renderChickenFeedPanel(ui, content, buildingSlotId);
-    }
-    (content as any).__livestockLastRefresh = 0;
-    updateLivestockDialogProgress(ui);
-  } else {
-    refreshLivestockDialog(ui);
-  }
+  refreshLivestockDialog(ui);
   ui.toast(`喂食成功，缩短 ${seconds} 秒`);
   return seconds;
 }
 
+
+function collectChickenRoomEggs(ui: any, dialog: Node, buildingSlotId: number, source: Node) {
+  if (!dialog.isValid || (dialog as any).__closing || (dialog as any).__collecting) return;
+  const land = LandSystem.getInstance();
+  if (land.getBuildingSlot(buildingSlotId)?.buildingId !== "chickenCoop") return;
+  const inventory = InventorySystem.getInstance();
+  const origin = source.worldPosition.clone();
+  let total = 0;
+  inventory.runBatch(() => {
+    for (const slot of land.getLivestockSlots(buildingSlotId)) {
+      const result = land.collectLivestockSlotProduct(buildingSlotId, slot.id);
+      if (result) total += result.count;
+    }
+    if (total > 0) inventory.addItem("egg", total);
+  });
+  if (total && !animateItemToInventory(ui, "egg", total, origin)) ui.toast(`收取鸡蛋 ×${total}`);
+}
 
 export function collectLivestockProduct(
   ui: any,
@@ -924,8 +913,6 @@ export function collectLivestockProduct(
         product.count,
         rewardOrigin,
       );
-      ui.refreshPastureSlot(buildingSlotId);
-      refreshLivestockDialog(ui);
       if (!rewardAnimated) {
         ui.toast(`收获 ${ui.itemName(product.itemId)} x${product.count}`);
       }
@@ -937,7 +924,7 @@ export function collectLivestockProduct(
 export function refreshLivestockDialog(ui: any) {
   if (!ui.dialogRoot?.active || ui.activeLivestockBuildingSlotId < 0) return;
   const dialog = ui.dialogRoot.getChildByName("LivestockDialog");
-  if (dialog && refreshBarnRoom(dialog)) return;
+  if (dialog && (refreshBarnRoom(dialog) || refreshChickenRoom(dialog, true))) return;
   const content = dialog?.getChildByName("LivestockDialogContent");
   if (content) renderLivestockDialogContent(ui, content);
 }
@@ -946,6 +933,7 @@ export function refreshLivestockDialog(ui: any) {
 export function updateLivestockDialogProgress(ui: any) {
   if (!ui.dialogRoot?.active || ui.activeLivestockBuildingSlotId < 0) return;
   const dialog = ui.dialogRoot.getChildByName("LivestockDialog");
+  if (dialog && refreshChickenRoom(dialog)) return;
   const now = Date.now();
   if (dialog && (dialog as any).__livestockBuildingId === "barn") {
     if (now - Number((dialog as any).__barnLastRefresh || 0) >= 500) {

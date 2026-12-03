@@ -11,9 +11,9 @@ from pathlib import Path
 
 from PIL import Image
 
+from crop_source_paths import ROOT, RUNTIME_ITEMS, SOURCE_ITEMS, sheet_directory
 
-ROOT = Path(__file__).resolve().parents[1]
-ITEMS_ROOT = ROOT / "assets" / "textures" / "items"
+
 CATEGORIES = ("Vegetables", "Fruits")
 CELL_SIZE = 512
 BASELINE_Y = 480
@@ -111,7 +111,8 @@ def build_sheet(crop_directory: Path) -> Path | None:
 
         sheet.alpha_composite(aligned, (index * CELL_SIZE, 0))
 
-    output = crop_directory / f"item_{crop}_stages.png"
+    output = sheet_directory(crop_directory.parent.name, crop) / f"item_{crop}_stages.png"
+    output.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(output, optimize=True)
     return output
 
@@ -119,10 +120,11 @@ def build_sheet(crop_directory: Path) -> Path | None:
 def main() -> None:
     outputs: list[Path] = []
     for category in CATEGORIES:
-        category_root = ITEMS_ROOT / category
-        for crop_directory in sorted(
-            path for path in category_root.iterdir() if path.is_dir()
-        ):
+        inputs: dict[str, Path] = {}
+        for root in (RUNTIME_ITEMS, SOURCE_ITEMS):
+            inputs.update({path.name: path for path in (root / category).glob("*") if path.is_dir()
+                           and all((path / f"item_{path.name}_stage_{n}.png").is_file() for n in (1, 2, 3))})
+        for _, crop_directory in sorted(inputs.items()):
             output = build_sheet(crop_directory)
             if output:
                 outputs.append(output)

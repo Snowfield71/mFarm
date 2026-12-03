@@ -786,7 +786,7 @@ function createHarvestAllButton(ui: any) {
   button.active = true;
   button.addComponent(UITransform).setContentSize(38, 46);
   button.setPosition(Design.WIDTH / 2 - 20, -16);
-  addSideEntryBackground(ui, button, "sideEntryDisabledBg");
+  addSideEntryBackground(button);
   drawDisabledSideActionCard(button);
 
   const harvestIcon = new Node("HarvestEntryIcon");
@@ -807,19 +807,12 @@ function createHarvestAllButton(ui: any) {
   ui.node.addChild(button);
 }
 
-function addSideEntryBackground(
-  ui: any,
-  owner: Node,
-  iconKey = "sideEntryBg",
-) {
+function addSideEntryBackground(owner: Node) {
   const old = owner.getChildByName("SideEntryBackground");
   old?.destroy();
   const background = new Node("SideEntryBackground");
   background.addComponent(UITransform).setContentSize(38, 46);
   background.setPosition(0, -1);
-  if (iconKey !== "sideEntryDisabledBg") {
-    ui.applyUiIcon(iconKey, background);
-  }
   owner.addChild(background);
   background.setSiblingIndex(0);
   return background;
@@ -869,7 +862,7 @@ function createPastureCollectAllButton(ui: any) {
   button.active = ui.activeWorld === "pasture";
   button.addComponent(UITransform).setContentSize(38, 46);
   button.setPosition(Design.WIDTH / 2 - 20, -16);
-  addSideEntryBackground(ui, button, "sideEntryDisabledBg");
+  addSideEntryBackground(button);
   drawDisabledSideActionCard(button);
   const icon = new Node("PastureCollectIcon");
   icon.addComponent(UITransform).setContentSize(32, 32);
@@ -953,6 +946,8 @@ export function switchWorld(ui: any, target?: "farm" | "pasture") {
 
   const reveal = () => {
     ui.activeWorld = next;
+    const toolIcon = ui.shovelEntry?.getChildByName("ShovelEntryIcon");
+    if (toolIcon) ui.applyUiIcon(next === "pasture" ? "entryHammer" : "entryShovel", toolIcon);
     ui.landRoot.active = next === "farm";
     ui.pastureRoot.active = next === "pasture";
     syncSeasonPresentation(ui, true);
@@ -1371,7 +1366,7 @@ export function createShovelEntry(ui: any) {
   const icon = new Node("ShovelEntryIcon");
   icon.addComponent(UITransform).setContentSize(31, 31);
   icon.setPosition(0, -1);
-  ui.applyUiIcon("entryShovel", icon);
+  ui.applyUiIcon(ui.activeWorld === "pasture" ? "entryHammer" : "entryShovel", icon);
   entry.addChild(icon);
 
   entry.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
@@ -1383,7 +1378,8 @@ export function createShovelEntry(ui: any) {
     tween(entry)
       .to(0.12, { scale: new Vec3(nextActive ? 1.08 : 1, nextActive ? 1.08 : 1, 1) }, { easing: "backOut" })
       .start();
-    ui.toast(nextActive ? "铲子已选中，点击目标拆除" : "已退出铲子模式");
+    const tool = ui.activeWorld === "pasture" ? "锤子" : "铲子";
+    ui.toast(nextActive ? `${tool}已选中，点击目标拆除` : `已退出${tool}模式`);
   });
   ui.shovelEntry = entry;
   ui.node.addChild(entry);

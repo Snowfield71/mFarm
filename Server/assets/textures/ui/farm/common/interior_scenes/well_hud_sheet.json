@@ -1,0 +1,78 @@
+{
+  "image": "well_hud_sheet.png",
+  "renderSize": "3x",
+  "frames": {
+    "wellHudYieldCard": {
+      "x": 0,
+      "y": 0,
+      "width": 270,
+      "height": 300
+    },
+    "wellHudTray": {
+      "x": 273,
+      "y": 0,
+      "width": 522,
+      "height": 294
+    },
+    "wellHudTrack": {
+      "x": 0,
+      "y": 308,
+      "width": 462,
+      "height": 30
+    },
+    "wellHudFill": {
+      "x": 0,
+      "y": 342,
+      "width": 450,
+      "height": 18
+    },
+    "wellHudDrop": {
+      "x": 0,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    },
+    "wellHudClock": {
+      "x": 98,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    },
+    "wellHudArrow": {
+      "x": 196,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    },
+    "wellHudBolt": {
+      "x": 294,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    },
+    "wellHudCheck": {
+      "x": 392,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    },
+    "wellHudWarn": {
+      "x": 490,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    },
+    "wellHudCrank": {
+      "x": 588,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    },
+    "wellHudBucket": {
+      "x": 686,
+      "y": 361,
+      "width": 96,
+      "height": 96
+    }
+  }
+}

@@ -16,6 +16,7 @@ import {
   tween,
   view,
 } from "cc";
+import { setTextButtonLabel, setTextButtonVisual } from "../../utils/UIWidgetFactory";
 import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
@@ -186,8 +187,10 @@ export function renderDailySignInPanel(ui: any) {
   button.setPosition(0, -178);
   button.addComponent(UITransform).setContentSize(154, 62);
   const buttonVisual = new Node("DailySignInButtonVisual");
-  buttonVisual.addComponent(UITransform).setContentSize(168, 168);
-  ui.applyUiIcon(claimable ? "signInClaim" : "signInClaimed", buttonVisual);
+  setTextButtonVisual(
+    ui, buttonVisual, claimable ? "amber" : "confirm",
+    claimable ? "领取今日奖励" : "今日已签到", 150, 69, 17,
+  );
   button.addChild(buttonVisual);
   if (claimable) {
     button
@@ -546,15 +549,8 @@ export function updateDailySignInClaimedState(
       `本轮已签到 ${gm.dailySignInDay}/7 天`;
   }
 
-  const oldVisual = button.getChildByName("DailySignInButtonVisual");
-  if (oldVisual) {
-    oldVisual.removeFromParent();
-    oldVisual.destroy();
-  }
-  const claimedVisual = new Node("DailySignInButtonVisual");
-  claimedVisual.addComponent(UITransform).setContentSize(168, 168);
-  ui.applyUiIcon("signInClaimed", claimedVisual);
-  button.addChild(claimedVisual);
+  const visual = button.getChildByName("DailySignInButtonVisual");
+  if (visual) setTextButtonVisual(ui, visual, "confirm", "今日已签到", 150, 69, 17);
   const buttonComponent = button.getComponent(Button);
   if (buttonComponent) buttonComponent.interactable = false;
   button.setScale(new Vec3(1, 1, 1));
@@ -1138,14 +1134,9 @@ export function drawAchievementCard(
   action.addComponent(UITransform).setContentSize(66, 34);
   action.setPosition(112, 0);
   const actionVisual = new Node("AchievementActionVisual");
-  actionVisual.addComponent(UITransform).setContentSize(78, 78);
-  ui.applyUiIcon(
-    claimed
-      ? "achievementClaimed"
-      : unlocked
-        ? "achievementClaim"
-        : "achievementLocked",
-    actionVisual,
+  setTextButtonVisual(
+    ui, actionVisual, claimed ? "confirm" : unlocked ? "rose" : "neutral",
+    claimed ? "已领取" : unlocked ? "领取" : "未完成", 68, 33, 13,
   );
   action.addChild(actionVisual);
   if (unlocked && !claimed) {
@@ -1177,7 +1168,7 @@ export function drawAchievementCard(
             if (!rewardAnimated) {
               ui.toast(`领取成就奖励 x${definition.reward.count}`);
             }
-            ui.applyUiIcon("achievementClaimed", actionVisual);
+            setTextButtonVisual(ui, actionVisual, "confirm", "已领取", 68, 33, 13);
             const actionButton = action.getComponent(Button);
             if (actionButton) actionButton.interactable = false;
             action.off(Node.EventType.TOUCH_START);
@@ -1590,6 +1581,8 @@ function drawTaskCard(
         rewardPanel.setSiblingIndex(detailButton.getSiblingIndex());
       }
       if (rewardPanel) rewardPanel.active = expanded;
+      const visual = detailButton.getChildByName("TaskDetailButtonVisual");
+      if (visual) setTextButtonLabel(visual, expanded ? "收起" : "详情");
     },
   };
 }
@@ -1648,17 +1641,12 @@ export function drawTaskActionButton(
     .setContentSize(compact ? 56 : 52, compact ? 26 : 22);
   button.setPosition(112, y);
   const visual = new Node("TaskGoButtonVisual");
-  visual
-    .addComponent(UITransform)
-    .setContentSize(compact ? 72 : 62, compact ? 72 : 62);
+  setTextButtonVisual(
+    ui, visual, task.claimed ? "confirm" : complete ? "amber" : "rose",
+    task.claimed ? "已领" : complete ? "领取" : "前往",
+    compact ? 59 : 52, compact ? 30 : 25, compact ? 13 : 12,
+  );
   button.addChild(visual);
-  if (task.claimed) {
-    ui.applyUiIcon("btnClaimed", visual);
-  } else if (complete) {
-    ui.applyUiIcon("btnClaim", visual);
-  } else {
-    ui.applyUiIcon("btnGo", visual);
-  }
   bindCatalogPressFeedback(button, visual);
   button
     .addComponent(Button)
@@ -1716,8 +1704,7 @@ function drawTaskDetailButton(
   button.addComponent(UITransform).setContentSize(52, 18);
   button.setPosition(112, y);
   const visual = new Node("TaskDetailButtonVisual");
-  visual.addComponent(UITransform).setContentSize(64, 64);
-  ui.applyUiIcon("btnDetail", visual);
+  setTextButtonVisual(ui, visual, "peach", "详情", 49, 23, 12);
   button.addChild(visual);
   bindCatalogPressFeedback(button, visual);
   button

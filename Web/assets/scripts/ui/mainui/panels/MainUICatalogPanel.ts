@@ -33,6 +33,7 @@ import { isSeasonAllowed } from "../../../config/SeasonConfig";
 import {
   bindTaskStylePressFeedback,
   drawCatalogStyleProgress,
+  drawTaskStyleCloseGlyph,
   fillRoundRect,
   strokeRoundRect,
 } from "../../utils/UIDraw";
@@ -464,14 +465,7 @@ export function createCatalogCloseHitArea(ui: any, panel: Node, body: Node) {
   const close = new Node("CatalogCloseHitArea");
   close.addComponent(UITransform).setContentSize(54, 54);
   close.setPosition(148, 212);
-  const g = close.addComponent(Graphics);
-  g.strokeColor = new Color(132, 72, 32, 255);
-  g.lineWidth = 4;
-  g.moveTo(-7.5, 7.5);
-  g.lineTo(7.5, -7.5);
-  g.moveTo(7.5, 7.5);
-  g.lineTo(-7.5, -7.5);
-  g.stroke();
+  drawTaskStyleCloseGlyph(close.addComponent(Graphics));
   bindCatalogPressFeedback(close);
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();

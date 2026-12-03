@@ -1,13 +1,18 @@
+import { normalizeHouseLayout, type HouseLayout } from "../config/HouseDecorConfig";
 import { _decorator, Component } from 'cc';
 import { GameValues, CropGrowthTimes, FARM_LAND_UNLOCK_ORDER } from '../config/GameConfig';
 import { getItem, getPlantableCrops, ItemCategory } from '../config/ItemConfig';
 import { EventManager } from '../core/EventManager';
+import { InventorySystem } from './InventorySystem';
 import { Logger } from '../utils/Logger';
 import { ENFORCE_FARM_SEASON_RESTRICTION, isSeasonAllowed } from '../config/SeasonConfig';
 
 const { ccclass } = _decorator;
 const TAG = 'LandSystem';
 const BARN_GROOM_SECONDS = 20;
+export const WELL_HOIST_TURNS = 5;
+
+export type WellWaterStored = { slotId: number; itemId: string; count: number; source: 'bucket' };
 
 export type LandState = 'empty' | 'growing' | 'harvesting' | 'occupied';
 
@@ -47,9 +52,11 @@ export interface LandBlock {
     buildingLastCollectTime?: number;
     buildingReadyNotified?: boolean;
     buildingCollectCount?: number;
+    houseLayout?: HouseLayout;
     livestockSlots?: LivestockProductionSlot[];
     flowerHouseSlots?: FlowerHouseProductionSlot[];
     beehiveSlots?: BeehiveProductionSlot[];
+    beehiveBottleFill?: number;
     greenhouseUntil?: number;
     greenhouseUnlocked?: boolean;
 }
@@ -83,6 +90,13 @@ const FLOWER_HOUSE_SLOT_UNLOCK_COSTS = [0, 500, 800, 1200, 1800, 2500, 3500, 480
 const BEEHIVE_FLOWERS = ['flower', 'sunflower', 'tulip', 'rose'];
 const BEEHIVE_SLOT_COUNT = 9;
 const INITIAL_BEEHIVE_SLOTS = 2;
+const BEEHIVE_BOTTLE_CAPACITY = 2;
+// Initial nectar delivery: 0.30 + 0.24 + 0.12 + 0.26 + 0.34 seconds.
+const BEEHIVE_NECTAR_DELIVERY_MS = 1260;
+
+function normalizeBeehiveBottleFill(value?: number): number {
+    return Number.isFinite(value) ? Math.max(0, Math.min(BEEHIVE_BOTTLE_CAPACITY, Math.floor(value!))) : 0;
+}
 const BEEHIVE_SLOT_UNLOCK_COSTS = [0, 0, 600, 900, 1200, 1600, 2000, 2600, 3200];
 const BEEHIVE_HONEY_DURATIONS: Record<string, number> = {
     flower: 120,
@@ -210,6 +224,7 @@ export class LandSystem extends Component {
                 buildingLastCollectTime: source.buildingLastCollectTime,
                 buildingReadyNotified: source.buildingReadyNotified,
                 buildingCollectCount: Math.max(0, source.buildingCollectCount || 0),
+                houseLayout: source.buildingId === "house" ? normalizeHouseLayout(source.houseLayout) : undefined,
                 livestockSlots: source.livestockSlots?.map(livestockSlot => ({
                     id: livestockSlot.id,
                     unlocked: !!livestockSlot.unlocked,
@@ -229,6 +244,7 @@ export class LandSystem extends Component {
                         : undefined,
                     plantedTime: flowerSlot.plantedTime,
                 })),
+                beehiveBottleFill: source.buildingId === 'beehive' ? normalizeBeehiveBottleFill(source.beehiveBottleFill) : undefined,
                 beehiveSlots: source.beehiveSlots?.slice(0, BEEHIVE_SLOT_COUNT).map((beehiveSlot, index) => ({
                     id: index,
                     unlocked: typeof beehiveSlot.unlocked === 'boolean'
@@ -278,6 +294,7 @@ export class LandSystem extends Component {
             blocks: this.getAllBlocks().map(block => ({ ...block })),
             buildingSlots: this.getBuildingSlots().map(slot => ({
                 ...slot,
+                houseLayout: slot.houseLayout ? { ...slot.houseLayout } : undefined,
                 livestockSlots: slot.livestockSlots?.map(livestockSlot => ({ ...livestockSlot })),
                 flowerHouseSlots: slot.flowerHouseSlots?.map(flowerSlot => ({ ...flowerSlot })),
                 beehiveSlots: slot.beehiveSlots?.map(beehiveSlot => ({ ...beehiveSlot })),
@@ -460,6 +477,13 @@ export class LandSystem extends Component {
         return true;
     }
 
+    setHouseLayout(slotId: number, layout: HouseLayout): boolean {
+        const slot = this.buildingSlots.get(slotId);
+        if (slot?.buildingId !== "house" || slot.state !== "occupied") return false;
+        slot.houseLayout = normalizeHouseLayout(layout);
+        return true;
+    }
+
     occupyBuildingSlot(slotId: number, buildingId: string): boolean {
         const slot = this.buildingSlots.get(slotId);
         if (!slot || !this.isPastureSlotUnlocked(slotId) || slot.state !== 'empty') return false;
@@ -475,6 +499,7 @@ export class LandSystem extends Component {
         slot.flowerHouseSlots = buildingId === 'garden'
             ? this.createFlowerHouseSlots()
             : undefined;
+        slot.beehiveBottleFill = buildingId === 'beehive' ? 0 : undefined;
         slot.beehiveSlots = buildingId === 'beehive'
             ? this.createBeehiveSlots()
             : undefined;
@@ -501,9 +526,15 @@ export class LandSystem extends Component {
         return true;
     }
 
+    canRemoveWarehouse(slotId: number): boolean {
+        return this.buildingSlots.get(slotId)?.buildingId !== 'warehouse' ||
+            this.countPlacedById('warehouse') > 1 ||
+            !InventorySystem.getInstance()?.getWarehouseStock().length;
+    }
+
     clearBuildingSlot(slotId: number): boolean {
         const slot = this.buildingSlots.get(slotId);
-        if (!slot || slot.state !== 'occupied') return false;
+        if (!slot || slot.state !== 'occupied' || !this.canRemoveWarehouse(slotId)) return false;
         if (slot.buildingId === 'fourSeasonGreenhouse') {
             if (this.getGreenhouseBlocksForBuilding(slotId).some(block => block.state !== 'empty')) return false;
             for (const block of this.getGreenhouseBlocksForBuilding(slotId)) {
@@ -605,12 +636,15 @@ export class LandSystem extends Component {
                 || states.reduce((nearest, state) => state.remaining < nearest.remaining ? state : nearest);
         }
         if (slot.buildingId === 'beehive') {
-            const states = this.ensureBeehiveSlots(slot)
-                .map(beehiveSlot => this.getBeehiveSlotProduction(slotId, beehiveSlot.id))
-                .filter((state): state is NonNullable<typeof state> => !!state);
-            if (states.length === 0) return null;
-            return states.find(state => state.ready)
-                || states.reduce((nearest, state) => state.remaining < nearest.remaining ? state : nearest);
+            const bottle = this.getBeehiveBottle(slotId)!;
+            const next = this.ensureBeehiveSlots(slot)
+                .map(chamber => this.getBeehiveSlotProduction(slotId, chamber.id))
+                .reduce<ReturnType<LandSystem['getBeehiveSlotProduction']>>((nearest, state) =>
+                    state && (!nearest || state.remaining < nearest.remaining) ? state : nearest, null);
+            if (!next && !bottle.fill) return null;
+            return { itemId: production.itemId || 'honey', count: production.count,
+                duration: next?.duration || production.duration, ready: bottle.ready,
+                remaining: bottle.ready ? 0 : next?.remaining ?? 0 };
         }
         if (this.isLivestockBuilding(slot.buildingId)) {
             const states = this.ensureLivestockSlots(slot)
@@ -708,8 +742,10 @@ export class LandSystem extends Component {
         if (!slot || slot.buildingId !== 'garden') return false;
         const flowerSlot = this.ensureFlowerHouseSlots(slot)[flowerSlotId];
         if (!flowerSlot?.flowerId) return false;
+        const cropType = flowerSlot.flowerId;
         flowerSlot.flowerId = undefined;
         flowerSlot.plantedTime = undefined;
+        EventManager.getInstance().emit('cropRemoved', { buildingSlotId, flowerSlotId, cropType });
         EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
         return true;
     }
@@ -747,7 +783,7 @@ export class LandSystem extends Component {
             itemId: production.itemId,
             count: harvestCount,
         });
-        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
+        EventManager.getInstance().emit('pastureProductionChanged', { slotId: buildingSlotId });
         return { itemId: production.itemId, count: harvestCount };
     }
 
@@ -770,7 +806,7 @@ export class LandSystem extends Component {
         if (!target || target.unlocked) return false;
         if (beehiveSlotId > 0 && !slots[beehiveSlotId - 1]?.unlocked) return false;
         target.unlocked = true;
-        EventManager.getInstance().emit('pastureChanged');
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
         return true;
     }
 
@@ -785,12 +821,14 @@ export class LandSystem extends Component {
             (BEEHIVE_HONEY_DURATIONS[beehiveSlot.flowerId] || definition.duration)
                 * this.getBuildingProductionMultiplier(),
         );
-        const elapsed = Math.max(0, (Date.now() - beehiveSlot.startedTime) / 1000);
+        const elapsed = (Date.now() - beehiveSlot.startedTime) / 1000;
         return {
             itemId: definition.itemId || 'honey',
             sourceFlowerId: beehiveSlot.flowerId,
             count: definition.count,
             duration,
+            progress: Math.max(0, Math.min(1, elapsed / duration)),
+            isDelivering: elapsed < 0,
             ready: elapsed >= duration,
             remaining: Math.max(0, Math.ceil(duration - elapsed)),
         };
@@ -807,45 +845,55 @@ export class LandSystem extends Component {
         const beehiveSlot = this.ensureBeehiveSlots(slot)[beehiveSlotId];
         if (!beehiveSlot?.unlocked || beehiveSlot.flowerId) return false;
         beehiveSlot.flowerId = flowerId;
-        beehiveSlot.startedTime = Date.now();
+        beehiveSlot.startedTime = Date.now() + BEEHIVE_NECTAR_DELIVERY_MS;
         slot.buildingReadyNotified = false;
-        EventManager.getInstance().emit('pastureChanged');
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
         return true;
     }
 
     finishBeehiveSlot(buildingSlotId: number, beehiveSlotId: number): boolean {
         const slot = this.buildingSlots.get(buildingSlotId);
         const production = this.getBeehiveSlotProduction(buildingSlotId, beehiveSlotId);
-        if (!slot || slot.buildingId !== 'beehive' || !production || production.ready) return false;
+        if (!slot || slot.buildingId !== 'beehive' || !production || production.ready || production.isDelivering) return false;
         const beehiveSlot = this.ensureBeehiveSlots(slot)[beehiveSlotId];
         if (!beehiveSlot?.startedTime) return false;
         beehiveSlot.startedTime = Date.now() - production.duration * 1000;
         slot.buildingReadyNotified = false;
-        EventManager.getInstance().emit('pastureChanged');
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
         return true;
     }
 
-    collectBeehiveSlot(
-        buildingSlotId: number,
-        beehiveSlotId: number,
-    ): { itemId: string; count: number } | null {
+    getBeehiveBottle(buildingSlotId: number) {
         const slot = this.buildingSlots.get(buildingSlotId);
-        const production = this.getBeehiveSlotProduction(buildingSlotId, beehiveSlotId);
-        if (!slot || slot.buildingId !== 'beehive' || !production?.ready) return null;
-        const beehiveSlot = this.ensureBeehiveSlots(slot)[beehiveSlotId];
-        beehiveSlot.flowerId = undefined;
-        beehiveSlot.startedTime = undefined;
+        if (slot?.buildingId !== 'beehive') return null;
+        const fill = normalizeBeehiveBottleFill(slot.beehiveBottleFill);
+        return { fill, capacity: BEEHIVE_BOTTLE_CAPACITY, ready: fill === BEEHIVE_BOTTLE_CAPACITY };
+    }
+
+    transferBeehiveSlot(buildingSlotId: number, chamberId: number): boolean {
+        const slot = this.buildingSlots.get(buildingSlotId);
+        const bottle = this.getBeehiveBottle(buildingSlotId);
+        if (!slot || !bottle || bottle.ready || !this.getBeehiveSlotProduction(buildingSlotId, chamberId)?.ready) return false;
+        const chamber = this.ensureBeehiveSlots(slot)[chamberId];
+        chamber.flowerId = undefined;
+        chamber.startedTime = undefined;
+        slot.beehiveBottleFill = bottle.fill + 1;
+        EventManager.getInstance().emit('beehiveBottled', { slotId: buildingSlotId, chamberId });
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
+        return true;
+    }
+
+    collectBeehiveBottle(buildingSlotId: number): { itemId: string; count: number } | null {
+        const slot = this.buildingSlots.get(buildingSlotId);
+        if (!slot || !this.getBeehiveBottle(buildingSlotId)?.ready) return null;
+        const product = { itemId: BUILDING_PRODUCTION.beehive.itemId || 'honey', count: BUILDING_PRODUCTION.beehive.count };
+        slot.beehiveBottleFill = 0;
+        slot.buildingLastCollectTime = Date.now();
         slot.buildingReadyNotified = false;
         slot.buildingCollectCount = (slot.buildingCollectCount || 0) + 1;
-        EventManager.getInstance().emit('buildingCollected', {
-            slotId: buildingSlotId,
-            beehiveSlotId,
-            buildingId: 'beehive',
-            itemId: production.itemId,
-            count: production.count,
-        });
-        EventManager.getInstance().emit('pastureChanged');
-        return { itemId: production.itemId, count: production.count };
+        EventManager.getInstance().emit('buildingCollected', { slotId: buildingSlotId, buildingId: 'beehive', ...product });
+        EventManager.getInstance().emit('pastureProductionChanged', { slotId: buildingSlotId });
+        return product;
     }
 
     getLivestockSlots(buildingSlotId: number): LivestockProductionSlot[] {
@@ -905,41 +953,104 @@ export class LandSystem extends Component {
         };
     }
 
-    unlockLivestockSlot(buildingSlotId: number, livestockSlotId: number): boolean {
+    unlockLivestockSlot(buildingSlotId: number, livestockSlotId: number, arrivalDelayMs = 0): boolean {
         const slot = this.buildingSlots.get(buildingSlotId);
         if (!slot || !this.isLivestockBuilding(slot.buildingId)) return false;
         const slots = this.ensureLivestockSlots(slot);
         const target = slots.find(candidate => candidate.id === livestockSlotId);
         if (!target || target.unlocked || (livestockSlotId > 0 && !slots[livestockSlotId - 1]?.unlocked)) return false;
         target.unlocked = true;
-        target.lastCollectTime = Date.now();
+        const joinDelay = slot.buildingId === 'chickenCoop' && Number.isFinite(arrivalDelayMs)
+            ? Math.max(0, Math.min(3000, Math.ceil(arrivalDelayMs))) : 0;
+        target.lastCollectTime = Date.now() + joinDelay;
         target.readyNotified = false;
         target.feedCount = 0;
-        EventManager.getInstance().emit('pastureChanged');
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
         return true;
+    }
+
+    startChickenMemberProduction(buildingSlotId: number, livestockSlotId: number): void {
+        const slot = this.buildingSlots.get(buildingSlotId);
+        if (slot?.buildingId !== 'chickenCoop') return;
+        const member = this.ensureLivestockSlots(slot).find(candidate => candidate.id === livestockSlotId);
+        const now = Date.now();
+        if (!member?.unlocked || member.lastCollectTime <= now) return;
+        member.lastCollectTime = now;
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
     }
 
     feedLivestockSlot(buildingSlotId: number, livestockSlotId: number, feedItemId: string): number {
         const seconds = LIVESTOCK_FEED_SECONDS[feedItemId] || 0;
         const slot = this.buildingSlots.get(buildingSlotId);
-        if (!seconds || !slot || !this.isLivestockBuilding(slot.buildingId)) return 0;
+        if (!seconds || slot?.buildingId !== 'barn') return 0;
         const livestockSlot = this.ensureLivestockSlots(slot).find(candidate => candidate.id === livestockSlotId);
         if (!livestockSlot?.unlocked) return 0;
-        if (slot.buildingId === 'barn' && (livestockSlot.feedCount || 0) >= 3) return 0;
+        if ((livestockSlot.feedCount || 0) >= 3) return 0;
         const state = this.getLivestockSlotProduction(buildingSlotId, livestockSlotId);
         if (!state || state.ready) return 0;
         const appliedSeconds = Math.min(seconds, state.remaining);
         livestockSlot.lastCollectTime -= appliedSeconds * 1000;
         livestockSlot.readyNotified = false;
-        if (slot.buildingId === 'barn') {
-            livestockSlot.feedCount = (livestockSlot.feedCount || 0) + 1;
-        }
-        if (slot.buildingId === 'barn') {
-            EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
-        } else {
-            EventManager.getInstance().emit('pastureChanged');
-        }
+        livestockSlot.feedCount = (livestockSlot.feedCount || 0) + 1;
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
         return appliedSeconds;
+    }
+
+    getLivestockSpeedUpProgress(buildingSlotId: number, livestockSlotId: number): number | null {
+        const slot = this.buildingSlots.get(buildingSlotId);
+        const state = this.getLivestockSlotProduction(buildingSlotId, livestockSlotId);
+        if (!slot || !state || state.remaining <= 0) return null;
+        const animal = this.ensureLivestockSlots(slot).find(s => s.id === livestockSlotId);
+        const now = Date.now();
+        if (!animal || (slot.buildingId === 'chickenCoop' && animal.lastCollectTime > now)) return null;
+        const elapsed = Math.max(0, (now - animal.lastCollectTime) / 1000);
+        const interval = slot.buildingId === 'chickenCoop' ? state.duration / BUILDING_PRODUCTION.chickenCoop.count : state.duration;
+        const completed = slot.buildingId === 'chickenCoop' ? state.producedCount : 0;
+        return Math.max(0, Math.min(1, elapsed / interval - completed));
+    }
+
+    finishLivestockProduction(buildingSlotId: number, livestockSlotId: number): boolean {
+        const slot = this.buildingSlots.get(buildingSlotId);
+        const state = this.getLivestockSlotProduction(buildingSlotId, livestockSlotId);
+        if (!slot || !state || state.remaining <= 0) return false;
+        const animal = this.ensureLivestockSlots(slot).find(s => s.id === livestockSlotId);
+        if (!animal || (slot.buildingId === 'chickenCoop' && animal.lastCollectTime > Date.now())) return false;
+        // A coop ticket finishes one pending egg, never skips the whole nest.
+        const elapsed = slot.buildingId === 'chickenCoop'
+            ? state.duration * (state.producedCount + 1) / BUILDING_PRODUCTION.chickenCoop.count
+            : state.duration;
+        animal.lastCollectTime = Math.floor(Date.now() - elapsed * 1000);
+        animal.readyNotified = false;
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
+        return true;
+    }
+
+    shortenWellFillOnCrank(slotId: number, finalTurn: boolean): number {
+        const slot = this.buildingSlots.get(slotId);
+        if (slot?.buildingId !== 'well') return 0;
+        const state = this.getBuildingProduction(slotId);
+        if (!state || state.ready) return 0;
+        const now = Date.now();
+        const fullDurationMs = state.duration * 1000;
+        const startedAt = slot.buildingLastCollectTime || slot.buildingPlacedTime || now;
+        const readyAt = Math.floor(now - fullDurationMs);
+        const shortenedStart = finalTurn ? readyAt : Math.max(readyAt, startedAt - Math.ceil(fullDurationMs / WELL_HOIST_TURNS));
+        if (shortenedStart >= startedAt) return 0;
+        slot.buildingLastCollectTime = shortenedStart;
+        slot.buildingReadyNotified = false;
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId });
+        return Math.max(0, state.remaining - (this.getBuildingProduction(slotId)?.remaining ?? 0));
+    }
+
+    finishWellProduction(slotId: number): boolean {
+        const slot = this.buildingSlots.get(slotId);
+        if (slot?.buildingId !== 'well') return false;
+        const state = this.getBuildingProduction(slotId);
+        if (!state || state.ready) return false;
+        slot.buildingLastCollectTime = Math.floor(Date.now() - state.duration * 1000);
+        slot.buildingReadyNotified = false;
+        EventManager.getInstance().emit('pastureSlotChanged', { slotId });
+        return true;
     }
 
     groomLivestockCow(buildingSlotId: number, livestockSlotId: number): number {
@@ -965,12 +1076,18 @@ export class LandSystem extends Component {
         if (!slot || !production?.ready) return null;
         const livestockSlot = this.ensureLivestockSlots(slot).find(candidate => candidate.id === livestockSlotId);
         if (!livestockSlot) return null;
-        livestockSlot.lastCollectTime = Date.now();
+        const collectedAt = Date.now();
+        const capacity = BUILDING_PRODUCTION.chickenCoop.count;
+        // A full nest pauses production. A partial pickup removes only the
+        // completed intervals, leaving the next egg's elapsed progress intact.
+        livestockSlot.lastCollectTime = slot.buildingId === 'chickenCoop' && production.count < capacity
+            ? Math.min(collectedAt, livestockSlot.lastCollectTime + production.count * production.duration * 1000 / capacity)
+            : collectedAt;
         livestockSlot.readyNotified = false;
         livestockSlot.collectCount = (livestockSlot.collectCount || 0) + 1;
         livestockSlot.feedCount = 0;
         if (slot.buildingId === "barn") livestockSlot.cleanedThisCycle = false;
-        slot.buildingLastCollectTime = livestockSlot.lastCollectTime;
+        slot.buildingLastCollectTime = collectedAt;
         slot.buildingCollectCount = (slot.buildingCollectCount || 0) + 1;
         EventManager.getInstance().emit('buildingCollected', {
             slotId: buildingSlotId,
@@ -979,11 +1096,7 @@ export class LandSystem extends Component {
             itemId: production.itemId,
             count: production.count,
         });
-        if (slot.buildingId === 'barn') {
-            EventManager.getInstance().emit('pastureSlotChanged', { slotId: buildingSlotId });
-        } else {
-            EventManager.getInstance().emit('pastureChanged');
-        }
+        EventManager.getInstance().emit('pastureProductionChanged', { slotId: buildingSlotId });
         return { itemId: production.itemId, count: production.count };
     }
 
@@ -1026,23 +1139,25 @@ export class LandSystem extends Component {
 
     collectBuildingProduct(slotId: number): { itemId: string; count: number } | null {
         const slot = this.buildingSlots.get(slotId);
+        // The raised bucket is the only claim path for the well.
+        if (!slot || slot.buildingId === 'well') return null;
         if (slot?.buildingId === 'garden') {
             const readySlot = this.ensureFlowerHouseSlots(slot)
                 .find(candidate => this.getFlowerHouseSlotProduction(slotId, candidate.id)?.ready);
             return readySlot ? this.collectFlowerHouseSlot(slotId, readySlot.id) : null;
         }
-        if (slot?.buildingId === 'beehive') {
-            const readySlot = this.ensureBeehiveSlots(slot)
-                .find(candidate => this.getBeehiveSlotProduction(slotId, candidate.id)?.ready);
-            return readySlot ? this.collectBeehiveSlot(slotId, readySlot.id) : null;
-        }
+        if (slot?.buildingId === 'beehive') return this.collectBeehiveBottle(slotId);
         if (slot && this.isLivestockBuilding(slot.buildingId)) {
             const readySlot = this.ensureLivestockSlots(slot)
                 .find(candidate => candidate.unlocked && this.getLivestockSlotProduction(slotId, candidate.id)?.ready);
             return readySlot ? this.collectLivestockSlotProduct(slotId, readySlot.id) : null;
         }
+        return this.collectTimedBuildingProduct(slotId, slot);
+    }
+
+    private collectTimedBuildingProduct(slotId: number, slot: LandBlock): { itemId: string; count: number } | null {
         const production = this.getBuildingProduction(slotId);
-        if (!slot || !production?.ready) return null;
+        if (!production?.ready) return null;
         slot.buildingLastCollectTime = Date.now();
         slot.buildingReadyNotified = false;
         slot.buildingCollectCount = (slot.buildingCollectCount || 0) + 1;
@@ -1052,8 +1167,24 @@ export class LandSystem extends Component {
             itemId: production.itemId,
             count: production.count,
         });
-        EventManager.getInstance().emit('pastureChanged');
+        EventManager.getInstance().emit('pastureProductionChanged', { slotId });
         return { itemId: production.itemId, count: production.count };
+    }
+
+    storeReadyWellWater(slotId: number): WellWaterStored | null {
+        const slot = this.buildingSlots.get(slotId);
+        if (slot?.buildingId !== 'well') return null;
+        const state = this.getBuildingProduction(slotId);
+        const inventory = InventorySystem.getInstance();
+        if (!state?.ready || !inventory?.canAddItems([{ itemId: state.itemId, count: state.count }])) return null;
+
+        // Reset the timestamp before emitting the reward; rapid taps can never claim it twice.
+        const product = this.collectTimedBuildingProduct(slotId, slot);
+        if (!product) return null;
+        inventory.addItem(product.itemId, product.count);
+        const stored: WellWaterStored = { slotId, source: 'bucket', ...product };
+        EventManager.getInstance().emit('wellWaterStored', stored);
+        return stored;
     }
 
     getPlantableCrops(level: number) {
@@ -1062,7 +1193,6 @@ export class LandSystem extends Component {
 
     private updateGrowth() {
         let landChanged = false;
-        let pastureChanged = false;
         for (const slot of this.buildingSlots.values()) {
             if (slot.state !== 'occupied' || !slot.buildingId) continue;
             if (this.isLivestockBuilding(slot.buildingId)) {
@@ -1071,7 +1201,6 @@ export class LandSystem extends Component {
                     const production = this.getLivestockSlotProduction(slot.id, livestockSlot.id);
                     if (production?.ready && !livestockSlot.readyNotified) {
                         livestockSlot.readyNotified = true;
-                        if (slot.buildingId !== 'barn') pastureChanged = true;
                         EventManager.getInstance().emit('buildingReady', {
                             slotId: slot.id,
                             livestockSlotId: livestockSlot.id,
@@ -1084,7 +1213,6 @@ export class LandSystem extends Component {
             const production = this.getBuildingProduction(slot.id);
             if (production?.ready && !slot.buildingReadyNotified) {
                 slot.buildingReadyNotified = true;
-                pastureChanged = true;
                 EventManager.getInstance().emit('buildingReady', {
                     slotId: slot.id,
                     buildingId: slot.buildingId,
@@ -1119,7 +1247,6 @@ export class LandSystem extends Component {
             }
         }
         if (landChanged) EventManager.getInstance().emit('landChanged');
-        if (pastureChanged) EventManager.getInstance().emit('pastureChanged');
         if (greenhouseChanged) EventManager.getInstance().emit('greenhouseChanged');
     }
 
@@ -1144,6 +1271,7 @@ export class LandSystem extends Component {
             livestockSlots: source.livestockSlots?.map(slot => ({ ...slot })),
             flowerHouseSlots: source.flowerHouseSlots?.map(slot => ({ ...slot })),
             beehiveSlots: source.beehiveSlots?.map(slot => ({ ...slot })),
+            beehiveBottleFill: source.buildingId === 'beehive' ? normalizeBeehiveBottleFill(source.beehiveBottleFill) : undefined,
         });
     }
 

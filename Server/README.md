@@ -40,6 +40,13 @@ cargo run
 
 分享和排行榜以微信登录取得稳定玩家身份为前置。广告接口目前仅保留服务端能力，项目计划在正式上线且达到平台要求的 500 用户门槛后再接入客户端广告流程。
 
+## 静态资源目录
+
+- `assets/textures/items/`：运行时物品、建筑图集和作物分页图集。
+- `assets/textures/ui/`、`assets/textures/avatar/`：运行时界面和头像资源。
+- `../ArtSource/`：仅供美术编辑和图集制作，不由 `/assets` 发布。
+- `tools/`：资源生成和审计；提交前运行 `python Server/tools/audit_static_assets.py --strict`（仓库根目录）。
+
 ## 图片访问
 
 ```

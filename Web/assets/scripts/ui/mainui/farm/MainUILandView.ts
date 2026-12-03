@@ -170,6 +170,10 @@ export function handlePastureClick(ui: any, slotId: number) {
       return;
     }
     const buildingId = slot.buildingId;
+    if (!LandSystem.getInstance().canRemoveWarehouse(slotId)) {
+      ui.toast("请先取空货架，再拆除最后一座仓库");
+      return;
+    }
     if (
       buildingId === "fourSeasonGreenhouse" &&
       LandSystem.getInstance()
@@ -200,6 +204,7 @@ export function handlePastureClick(ui: any, slotId: number) {
         ui.setShovelMode(false);
         ui.toast(`${ui.itemName(buildingId)}已销毁`);
       },
+      "entryHammer",
     );
     return;
   }
@@ -243,10 +248,10 @@ export function handleLockedPastureClick(ui: any, slotId: number) {
   const unlockOrder = Math.max(0, land.getPastureUnlockedCount() - 4);
   const cost = 500 + unlockOrder * 250;
   ui.showDialog("扩建牧场", `消耗 ${cost} 金币解锁这块石板`, [
-    { text: "稍后", image: "btnPastureExpandLater", cb: () => {} },
+    { text: "稍后", skin: "neutral", cb: () => {} },
     {
       text: "扩建",
-      image: "btnPastureExpandConfirm",
+      skin: "confirm",
       cb: () => {
         const gm = GameManager.getInstance();
         if (!gm.spendGold(cost)) {
@@ -947,26 +952,37 @@ export function drawOccupiedMarker(ui: any, tile: Node, block: LandBlock) {
   }
   tile.addChild(marker);
 
+  syncPastureProductionMarker(tile, block);
+}
+
+function syncPastureProductionMarker(tile: Node, block: LandBlock) {
   const land = LandSystem.getInstance();
-  const production = land.getBuildingProduction(block.id);
-  const greenhouseReady =
-    block.buildingId === "fourSeasonGreenhouse" &&
-    land
-      .getGreenhouseBlocksForBuilding(block.id)
-      .some((greenhouseBlock) => greenhouseBlock.state === "harvesting");
-  if (production?.ready || greenhouseReady) {
-    const ready = new Node("BuildingReady");
-    ready.setPosition(25, 25);
-    const g = ready.addComponent(Graphics);
-    g.fillColor = new Color(247, 196, 69, 255);
-    g.circle(0, 0, 8);
-    g.fill();
-    g.strokeColor = new Color(255, 250, 218, 255);
-    g.lineWidth = 2;
-    g.circle(0, 0, 8);
-    g.stroke();
-    tile.addChild(ready);
+  const isReady = !!land.getBuildingProduction(block.id)?.ready ||
+    (block.buildingId === "fourSeasonGreenhouse" &&
+      land.getGreenhouseBlocksForBuilding(block.id).some(pot => pot.state === "harvesting"));
+  const existing = tile.getChildByName("BuildingReady");
+  if (existing) {
+    if (existing.active !== isReady) existing.active = isReady;
+    return;
   }
+  if (!isReady) return;
+  const ready = new Node("BuildingReady");
+  ready.setPosition(25, 25);
+  const g = ready.addComponent(Graphics);
+  g.fillColor = new Color(247, 196, 69, 255);
+  g.circle(0, 0, 8);
+  g.fill();
+  g.strokeColor = new Color(255, 250, 218, 255);
+  g.lineWidth = 2;
+  g.circle(0, 0, 8);
+  g.stroke();
+  tile.addChild(ready);
+}
+
+export function refreshPastureProductionMarker(ui: any, slotId: number) {
+  const block = LandSystem.getInstance().getBuildingSlot(slotId);
+  const tile = ui.pastureTiles.find((node: Node) => node.name === `Pasture_${slotId}`);
+  if (tile?.isValid && block?.state === "occupied") syncPastureProductionMarker(tile, block);
 }
 
 
@@ -989,9 +1005,8 @@ export function updateSideCollectButtonVisual(
   visible: boolean,
   enabled: boolean,
 ) {
-  button.active = visible;
-  if (!visible) return;
-  const stateChanged = (button as any).__collectEnabled !== enabled;
+  if (button.active !== visible) button.active = visible;
+  if (!visible || (button as any).__collectEnabled === enabled) return;
   (button as any).__collectEnabled = enabled;
   const background = button.getChildByName("SideEntryBackground");
   if (background) {
@@ -1016,7 +1031,7 @@ export function updateSideCollectButtonVisual(
     opacity.opacity = enabled ? 255 : 118;
   }
   button.scale = enabled ? new Vec3(0.82, 0.82, 1) : Vec3.ONE;
-  if (enabled && stateChanged) {
+  if (enabled) {
     tween(button)
       .to(0.18, { scale: Vec3.ONE }, { easing: "backOut" })
       .start();

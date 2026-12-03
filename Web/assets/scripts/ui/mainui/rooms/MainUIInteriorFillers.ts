@@ -56,9 +56,9 @@ export const INTERIOR_ACTION_FILLERS: Partial<
     { icon: "sceneBarnCowStatus", label: "\u725b\u53ea\u72b6\u6001" },
   ],
   beehive: [
-    { icon: "sceneBeehiveHoney", label: "\u6536\u53d6\u8702\u871c" },
-    { icon: "sceneBeehiveComb", label: "\u8702\u8721\u52a0\u5de5" },
-    { icon: "sceneBeehiveBeeStatus", label: "\u8702\u7fa4\u72b6\u6001" },
+    { icon: "beehiveBottleStage2", label: "\u6536\u53d6\u8702\u871c" },
+    { icon: "beehiveWaxSeal", label: "\u8702\u8721\u52a0\u5de5" },
+    { icon: "beehiveHoneyDrop", label: "\u8702\u7fa4\u72b6\u6001" },
     { icon: "sceneBeehiveFlowers", label: "\u82b1\u6e90\u7ba1\u7406" },
   ],
 };

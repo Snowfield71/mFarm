@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from argparse import ArgumentParser
 from pathlib import Path
+from crop_source_paths import crop_atlas_layout
 
 
 SERVER = Path(__file__).resolve().parents[1]
@@ -65,6 +66,10 @@ def main() -> int:
         default=IMAGE_CACHE,
         help="ImageCache.ts to inspect (defaults to the active client source)",
     )
+    parser.add_argument(
+        "--strict", action="store_true",
+        help="fail if Server/assets contains any PNG outside the runtime map",
+    )
     args = parser.parse_args()
     source = args.image_cache.read_text(encoding="utf-8-sig")
     categories = string_map(object_block(source, "CATEGORY_MAP", "const ITEM_IMAGE_ID_MAP"))
@@ -74,6 +79,7 @@ def main() -> int:
         object_block(source, "BUILDING_SHEET_FRAMES", "const UI_SHEET_FRAMES")
     )
 
+    atlas_layout = crop_atlas_layout()
     requested: dict[str, list[str]] = {}
     staged_crops: dict[str, str] = {}
     for key, category in categories.items():
@@ -81,6 +87,9 @@ def main() -> int:
         stage = re.fullmatch(r"(.+)_stage_[123]", image_id)
         if image_id in building_frames:
             relative = "textures/items/Buildings/item_buildings_sheet.png"
+        elif stage and stage.group(1) in atlas_layout:
+            page = atlas_layout[stage.group(1)]
+            relative = f"textures/items/CropAtlases/item_crop_stages_base_p{page}.png"
         else:
             asset_id = f"{stage.group(1)}_stages" if stage else image_id
             relative = f"textures/items/{category}/item_{asset_id}.png"
@@ -93,9 +102,13 @@ def main() -> int:
     # so those paths are not present as string literals in CATEGORY_MAP.
     for crop_id, category in staged_crops.items():
         for season in SEASONS:
-            relative = (
-                f"textures/items/{category}/item_{crop_id}_stages_{season}.png"
-            )
+            if crop_id in atlas_layout:
+                page = atlas_layout[crop_id]
+                relative = f"textures/items/CropAtlases/item_crop_stages_{season}_p{page}.png"
+            else:
+                relative = (
+                    f"textures/items/{category}/item_{crop_id}_stages_{season}.png"
+                )
             requested.setdefault(relative, []).append(
                 f"item-dynamic:{crop_id}_stage_*_{season}"
             )
@@ -189,7 +202,7 @@ def main() -> int:
         )
         print(f"JSON report: {args.json_out}")
 
-    return 1 if missing or http_failures else 0
+    return 1 if missing or http_failures or (args.strict and unreferenced) else 0
 
 
 if __name__ == "__main__":

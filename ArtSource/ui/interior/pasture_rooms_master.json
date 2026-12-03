@@ -1,0 +1,72 @@
+{
+  "image": "pasture_rooms_master.png",
+  "width": 3008,
+  "height": 2718,
+  "frameSize": {
+    "width": 752,
+    "height": 1359
+  },
+  "titleCenter": [
+    376,
+    90
+  ],
+  "closeCenter": [
+    660,
+    114
+  ],
+  "frames": {
+    "scene_barn.png": {
+      "x": 0,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "scene_chicken_coop.png": {
+      "x": 752,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "scene_beehive.png": {
+      "x": 1504,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "scene_house.png": {
+      "x": 2256,
+      "y": 0,
+      "width": 752,
+      "height": 1359
+    },
+    "scene_warehouse.png": {
+      "x": 0,
+      "y": 1359,
+      "width": 752,
+      "height": 1359
+    },
+    "scene_well.png": {
+      "x": 752,
+      "y": 1359,
+      "width": 752,
+      "height": 1359
+    },
+    "scene_greenhouse.png": {
+      "x": 1504,
+      "y": 1359,
+      "width": 752,
+      "height": 1359
+    },
+    "scene_flowerhouse.png": {
+      "x": 2256,
+      "y": 1359,
+      "width": 752,
+      "height": 1359
+    }
+  },
+  "referenceVisibleY": {
+    "top": 17,
+    "bottomExclusive": 1346
+  },
+  "titleSafeCenterToleranceSourcePx": 2.5
+}
