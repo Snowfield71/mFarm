@@ -10,16 +10,19 @@ import { BEEHIVE_FEED_ICONS, FLOWER_HOUSE_FLOWERS } from "./MainUIRoomControls";
 
 const INK = new Color(98, 54, 29);
 // Measured centers of the built-in recesses, not a regular HUD grid.
+// Centres of the nine inner openings, in 752 x 1359 source pixels.
 const MOUTHS = [
-  [270, 412], [407, 412], [545, 412],
-  [255, 548], [393, 548], [532, 548],
-  [269, 688], [408, 688], [551, 688],
+  [268, 418], [406, 419], [545, 418],
+  [267, 556], [405, 557], [546, 554],
+  [269, 696], [405, 696], [548, 697],
 ] as const;
+const FILL_WIDTH = 54;
+const FILL_HEIGHT = 46;
 const LANDING = [94, 788] as const;
 const BACK_END = 327;
 const FRONT_TOP = 827;
 // Center of the clear shelf gap: basket inner edge x=292, barrel inner edge x=490.
-const BOTTLE_STATION = [391, 974] as const;
+const BOTTLE_STATION = [390, 962] as const;
 const BOTTLE_MOUTH_Y = 32;
 const HONEY_DRIPS = [
   { size: 0.86, remainingStage: 8 },
@@ -44,7 +47,7 @@ type Hive = {
   ui: any; dialog: Node; buildingId: number; nextTick: number; selected: string;
   cells: Cell[]; flowers: Flower[]; caption: Label; flights: Node; pouring: number;
   nectarViewport: Node; nectarEmpty: Node; visibleFlowersKey?: string;
-  transferLayer: Node; bottle: Node; bottleArt: Node; bottleText: Label; bottleKey?: string; speedUp: (slotId: number) => void;
+  transferLayer: Node; bottle: Node; bottleArt: Node; bottleStatus: Node; bottleKey?: string; speedUp: (slotId: number) => void;
 };
 const rooms = new WeakMap<Node, Hive>();
 
@@ -261,7 +264,7 @@ export function mountBeehiveRoom(
     interiorSourceXToDialog(BOTTLE_STATION[0]), interiorSourceYToDialog(BOTTLE_STATION[1]));
   bottle.getComponent(UITransform)!.setAnchorPoint(0.5, 0.38);
   const bottleArt = node(bottle, "BottleArt", 72, 68, 0, 12);
-  const bottleText = label(ui, bottle, "", 9, 0, -23, 72);
+  const bottleStatus = node(bottle, "BottleStatus", 76, 23, 0, -21);
   const hud = node(dialog, "HiveNectarShelf", 284, 108, 0, -221);
   const stripWidth = FLOWER_CARD_W + (FLOWER_HOUSE_FLOWERS.length - 1) * FLOWER_CARD_STEP;
   const viewport = node(hud, "HiveNectarViewport", FLOWER_VIEW_W, FLOWER_VIEW_H, 0, 8);
@@ -285,7 +288,7 @@ export function mountBeehiveRoom(
   setTextButtonVisual(ui, visitArt, "confirm", "前往花房", 114, 34, 13);
   empty.active = false;
   const selected = FLOWER_HOUSE_FLOWERS.indexOf(ui.beehiveSelectedFlowerId) >= 0 ? ui.beehiveSelectedFlowerId : "";
-  const room: Hive = { ui, dialog, buildingId, nextTick: 0, selected, cells: [], flowers: [], caption, flights, nectarViewport: viewport, nectarEmpty: empty, pouring: 0, transferLayer, bottle, bottleArt, bottleText, speedUp };
+  const room: Hive = { ui, dialog, buildingId, nextTick: 0, selected, cells: [], flowers: [], caption, flights, nectarViewport: viewport, nectarEmpty: empty, pouring: 0, transferLayer, bottle, bottleArt, bottleStatus, speedUp };
   rooms.set(dialog, room);
   bind(visit, () => {
     if (!current(room) || !room.nectarEmpty.active ||
@@ -316,15 +319,15 @@ export function mountBeehiveRoom(
     const [sourceX, sourceY] = MOUTHS[i];
     const root = node(actors, "HiveChamber_" + slot.id, 55, 51,
       interiorSourceXToDialog(sourceX), interiorSourceYToDialog(sourceY));
-    const graphic = node(root, "ChamberLiquid", 50, 42, 0, 0);
+    const graphic = node(root, "ChamberLiquid", FILL_WIDTH, FILL_HEIGHT, 0, 0);
     graphic.active = false;
     const worker = node(root, "HiveWorker_" + slot.id, 17, 17, 0, 0);
     ui.applyUiIcon("beehiveWorkerBee", worker);
     worker.active = false;
-    const wax = node(root, "HiveWaxSeal", 52, 50, 0, 0);
+    const wax = node(root, "HiveWaxSeal", FILL_WIDTH, FILL_HEIGHT, 0, 0);
     ui.applyUiIcon("beehiveWaxSeal", wax);
     wax.active = false;
-    // One continuous film follows the outside of the recessed hexagon.
+    // The overflow sprite is transparent except for the lower lip.
     // The chamber remains the only hit target.
     const overflow = node(root, "HiveHoneyOverflow", 68, 64, 0, 0);
     ui.applyUiIcon("beehiveHoneyOverflow", overflow);
@@ -375,12 +378,8 @@ export function refreshBeehiveRoom(dialog: Node, immediate = false): boolean {
     room.bottleKey = bottleKey;
     const level = shownReady ? 2 : shownFill > 0 ? 1 : 0;
     room.ui.applyUiIcon("beehiveBottleStage" + level, room.bottleArt);
-    room.bottleText.string = shownReady ? "点击收取"
-      : room.pouring > 0 ? "倒蜜中 · " + shownFill + "/" + bottle.capacity
-      : "收蜜瓶 " + shownFill + "/" + bottle.capacity;
-    const tag = room.bottleText.node;
-    fillRoundRect(tag, 72, 14, 6, new Color(255, shownReady ? 219 : 235, 166));
-    strokeRoundRect(tag, 72, 14, 6, new Color(178, 119, 53), 1);
+    const status = room.pouring > 0 ? "装瓶中" : shownReady ? "点击收蜜" : "收蜜 " + shownFill + "/" + bottle.capacity;
+    setTextButtonVisual(room.ui, room.bottleStatus, shownReady ? "confirm" : "amber", status, 76, 23, 12);
   }
   const stocks = room.flowers.map(f => inventory.getItemCount(f.id));
   const owned = room.flowers.filter((_, i) => stocks[i] > 0);

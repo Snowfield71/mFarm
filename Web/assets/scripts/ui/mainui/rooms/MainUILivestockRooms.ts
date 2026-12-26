@@ -26,14 +26,14 @@ import {
   ItemCategory,
   ItemDef,
 } from "../../../config/ItemConfig";
-import { fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
+import { setImageProgress, fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
 import {
   ENFORCE_FARM_SEASON_RESTRICTION,
   getSeasonInfo,
   isSeasonAllowed,
 } from "../../../config/SeasonConfig";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
-import { mountBarnRoom, playBarnFeedFlight, refreshBarnRoom } from "./MainUIBarnRoom";
+import { barnPartnerName, mountBarnRoom, playBarnFeedFlight, refreshBarnRoom } from "./MainUIBarnRoom";
 import { getChickenMemberPreview, mountChickenRoom, playChickenMemberArrival, refreshChickenRoom } from "./MainUIChickenRoom";
 import { createFlowerOptionScroller, createSceneInteractionBadge, productionRatio, updateSceneInteractionBadge } from "./MainUIRoomControls";
 import { FARM_BUILDING_CHICKEN_ROW_Y, FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_OPTION_ROW_Y, LIVESTOCK_FEEDS, LIVESTOCK_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, isLivestockBuilding } from "../farm/MainUILandShared";
@@ -136,8 +136,12 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
     mountChickenRoom(ui, dialog, buildingSlotId, {
       collectAll: (source) => collectChickenRoomEggs(ui, dialog, buildingSlotId, source),
       collect: (id, source) => collectLivestockProduct(ui, buildingSlotId, id, source),
-      join: (id) => requestLivestockSlotUnlock(ui, buildingSlotId, id),
     });
+    // Older saves may still have a pending first arrival. Never unlock
+    // or reset the production clock when the room is closed mid-animation.
+    const gm = GameManager.getInstance();
+    if (gm.guideStep?.chapter === "egg")
+      playChickenMemberArrival(dialog,0,()=>gm.beginGuideArrival(buildingSlotId));
   } else if (SHOW_LEGACY_INTERIOR_CONTENT) {
     const content = new Node("LivestockDialogContent");
     content.addComponent(UITransform).setContentSize(FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_HEIGHT);
@@ -148,6 +152,8 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
   // Keep title and close glyph above the dynamic content; this also makes the
   // shared greenhouse/livestock title baseline visually deterministic.
   titleRoot.setSiblingIndex(dialog.children.length - 1);
+  if (slot.buildingId === "barn" || slot.buildingId === "chickenCoop")
+    mountContracts(ui,dialog,buildingSlotId,slot.buildingId === "chickenCoop");
   close.setSiblingIndex(dialog.children.length - 1);
 
   dialog.setScale(new Vec3(0.88, 0.88, 1));
@@ -251,7 +257,7 @@ export function renderLivestockDialogContent(ui: any, content: Node) {
       y: area.y - area.height / 2 + 8,
       width: slot.buildingId === "barn" ? 78 : 68,
       label: !productionSlot.unlocked
-        ? "待解锁"
+        ? "待雇佣"
         : production?.ready
           ? slot.buildingId === "barn"
             ? "收取牛奶"
@@ -368,7 +374,7 @@ export function renderLivestockDialogContent(ui: any, content: Node) {
       cell.addChild(lockArt);
       cell.addChild(
         ui.makeLabel(
-          "迎接成员",
+          "雇佣小鸡",
           10,
           new Color(98, 67, 43),
           true,
@@ -392,7 +398,7 @@ export function renderLivestockDialogContent(ui: any, content: Node) {
       );
       cell.addChild(
         ui.makeLabel(
-          "新成员待加入",
+          "小鸡待雇佣",
           9,
           new Color(113, 72, 35),
           true,
@@ -535,13 +541,6 @@ export function updateChickenSlotSelection(
 
 
 export function drawChickenEggProgress(progress: Node, production: any) {
-  fillRoundRect(progress, 52, 6, 3, new Color(190, 135, 80, 115));
-  let fill = progress.getChildByName("Fill");
-  if (!fill) {
-    fill = new Node("Fill");
-    fill.addComponent(UITransform);
-    progress.addChild(fill);
-  }
   const eggCount = Math.max(
     0,
     Math.min(5, Number(production?.producedCount || 0)),
@@ -554,12 +553,7 @@ export function drawChickenEggProgress(progress: Node, production: any) {
           0,
           Math.min(1, 1 - Number(production?.remaining || interval) / interval),
         );
-  const width = 50 * ratio;
-  fill.active = width > 0;
-  if (!fill.active) return;
-  fill.getComponent(UITransform)!.setContentSize(width, 4);
-  fill.setPosition(-25 + width / 2, 0);
-  fillRoundRect(fill, width, 4, 2, new Color(255, 183, 49));
+  setImageProgress(progress, 52, 6, ratio);
 }
 
 
@@ -741,9 +735,11 @@ export function requestLivestockSlotUnlock(
   const chicken = land.getBuildingSlot(buildingSlotId)?.buildingId === "chickenCoop";
   if (ui.dialogRoot.getChildByName("DialogOverlay")) return;
   const number = livestockSlotId + 1;
-  const member = chicken ? getChickenMemberPreview(livestockSlotId) : undefined;
-  const memberName = member?.name ?? "新成员";
-  const orderTip = chicken ? "请先迎接前一位成员" : "请按顺序解锁槽位";
+  if (chicken) {
+    ui.dialogRoot.getChildByName("LivestockDialog")?.__partnerMenu?.(livestockSlotId);
+    return;
+  }
+  const orderTip = "请按顺序解锁槽位";
   const commit = () => {
     const next = land.getLivestockSlots(buildingSlotId).find(slot => !slot.unlocked);
     if (next?.id !== livestockSlotId) {
@@ -762,46 +758,115 @@ export function requestLivestockSlotUnlock(
       return false;
     };
     const dialog = ui.dialogRoot.getChildByName("LivestockDialog");
-    const joined = chicken ? playChickenMemberArrival(dialog, livestockSlotId, register) : register(0);
+    const joined = register(0);
     if (!joined) {
       ui.toast(shortage ? "金币不足" : orderTip);
       return;
     }
     ui.refreshTopBar();
-    if (!chicken) ui.toast("新生产槽已解锁");
+    ui.toast("栏位已永久解锁");
+    ui.scheduleOnce(()=>{
+      if (dialog?.isValid && ui.dialogRoot.getChildByName("LivestockDialog")===dialog)
+        (dialog as any).__partnerMenu?.(livestockSlotId);
+    },0);
   };
-  if (!chicken) {
-    ui.showDialog("扩建生产槽", "消耗 " + cost + " 金币解锁第 " + number + " 个生产槽", [
-      { text: "稍后", skin: "neutral", cb: () => {} },
-      { text: "解锁", skin: "confirm", cb: commit },
-    ], true, true);
-    return;
-  }
-
-  if (land.getLivestockSlots(buildingSlotId).find(slot => !slot.unlocked)?.id !== livestockSlotId) {
-    ui.toast(orderTip);
-    return;
-  }
-  const title = "迎接新成员";
-  ui.showDialog(title, "让「" + memberName + "」加入鸡舍\n需要 " + cost + " 金币", [
-    { text: "稍后", skin: "neutral", buttonY: -76, cb: () => {} },
-    { text: "确认加入", skin: "confirm", buttonY: -76, cb: commit },
-  ], true, true, true);
-  const popup = ui.dialogRoot.getChildByName("DialogOverlay");
-  if (!popup) return;
-  popup.getComponent(UITransform)?.setContentSize(286, 224);
-  popup.getChildByName("DialogBackground")?.getComponent(UITransform)?.setContentSize(286, 224);
-  popup.children.find(child => child.getComponent(Label)?.string === title)?.setPosition(0, 79);
-  const message = popup.getChildByName("DialogMessage");
-  message?.setPosition(0, -22);
-  message?.getComponent(UITransform)?.setContentSize(226, 45);
-  const portrait = new Node("CoopIncomingMember");
-  portrait.addComponent(UITransform).setContentSize(50, 60);
-  portrait.setPosition(0, 32);
-  ui.applyUiIcon(member?.art ?? "chickenEmptyStrawNest", portrait);
-  popup.addChild(portrait);
+  ui.showDialog("扩建生产槽", "消耗 " + cost + " 金币解锁第 " + number + " 个生产槽", [
+    { text: "稍后", skin: "neutral", cb: () => {} },
+    { text: "解锁", skin: "confirm", cb: commit },
+  ], true, true);
 }
 
+function mountContracts(ui:any, dialog:Node, slotId:number, chicken:boolean) {
+  const land = LandSystem.getInstance(), gm = GameManager.getInstance();
+  const slots = chicken ? 3 : 2;
+  const current = () => dialog.isValid && !(dialog as any).__closing &&
+    ui.dialogRoot.getChildByName("LivestockDialog") === dialog && ui.activeLivestockBuildingSlotId === slotId;
+  const nameOf=(id:number)=>chicken ? getChickenMemberPreview(id)?.name || "小鸡" : barnPartnerName(id);
+  function move() {
+    if (gm.guideStep?.slotId === slotId || (dialog as any).__collecting) { ui.toast("请先完成当前操作"); return; }
+    const tile = land.getBuildingSlots().find(b=>b.state==="empty" && land.isPastureSlotUnlocked(b.id));
+    if (!tile) {ui.toast("暂无可用石板");return;}
+    ui.showDialog("整栋移位","移到第 "+(tile.id+1)+" 块石板？合约、栏位和进度一同保留。",[
+      {text:"取消",skin:"neutral",cb:()=>{}},
+      {text:"移位",skin:"confirm",cb:()=>{
+        if (current() && land.moveAnimalBuilding(slotId,tile.id)) closeLivestockDialog(ui);
+      }},
+    ],true,true);
+  }
+  function showChoices(title:string, body:string, choices:{text:string;cb:()=>void}[], paid=false) {
+    const options=choices.map((choice,i)=>({
+      ...choice,skin:paid || i===0 ? "confirm" : "neutral",imageWidth:146,imageHeight:48,
+      buttonY:10-i*56,
+    }));
+    ui.showDialog(title,body,options,true,true);
+    const popup:Node=ui.dialogRoot.getChildByName("DialogOverlay");
+    if (!popup) return;
+    popup.getComponent(UITransform)?.setContentSize(274,296);
+    popup.getChildByName("DialogBackground")?.getComponent(UITransform)?.setContentSize(274,296);
+    popup.children.find(n=>n.getComponent(Label)?.string===title)?.setPosition(0,114);
+    const msg=popup.getChildByName("DialogMessage");
+    msg?.setPosition(0,69);
+    msg?.getComponent(UITransform)?.setContentSize(226,46);
+    options.forEach(({buttonY},i)=>{
+      popup.getChildByName("ButtonArt_"+i)?.setPosition(0,buttonY);
+      popup.getChildByName("Button_"+i)?.setPosition(0,buttonY);
+    });
+  }
+  // Actor and portrait hits belong to the room. No extra floating controls.
+  (dialog as any).__partnerMenu=(id:number)=>{
+    if (!current() || ui.dialogRoot.getChildByName("DialogOverlay")) return;
+    const m=land.getLivestockSlots(slotId)[id];
+    if (!m?.hiredUntil) { choose(id); return; }
+    const minutes=Math.ceil((m.hiredUntil-Date.now())/60000);
+    const status=minutes>0 ? "剩余 "+Math.floor(minutes/60)+" 小时 "+minutes%60+" 分钟" : "合约已到期，续约后继续生产";
+    const later=(cb:()=>void)=>()=>ui.scheduleOnce(()=>{if(current()) cb();},0);
+    showChoices(nameOf(id)+"的合约",status+"。提前续约会保留剩余时间。",[
+      {text:"续约",cb:later(()=>choose(id))},
+      {text:"全部续约",cb:later(()=>choose(-1))},
+      {text:"整栋移位",cb:later(move)},
+    ]);
+  };
+  function choose(id:number) {
+    const m=land.getLivestockSlots(slotId)[id];
+    if (!chicken && m && !m.unlocked) {requestLivestockSlotUnlock(ui,slotId,id);return;}
+    const first=gm.animalQuote(slotId,id,1);
+    if (!first) return;
+    let spent=false;
+    function commit(days:number,key:string) {
+      if (!current() || spent) return;
+      spent=true;
+      const pay=()=>gm.hireAnimals(slotId,id,days,key);
+      const arriving=chicken && m && !m.hiredUntil;
+      const success=arriving ? playChickenMemberArrival(dialog,id,()=>{
+        if (!pay()) return false;
+        if (id===0) gm.beginGuideArrival(slotId);
+        return true;
+      }) : pay();
+      if (!success) {
+        const cost=gm.animalQuote(slotId,id,days)?.cost || 0;
+        ui.toast(cost>gm.gold ? "还差 "+(cost-gm.gold)+" 金币，先回农场赚金币吧！" : "请稍后重新选择");
+        return;
+      }
+      refreshLivestockDialog(ui);
+      if (!arriving) {
+        const actors=dialog.getChildByName("BarnActors");
+        for(let i=0;i<slots;i++){
+          if (id!==-1 && i!==id) continue;
+          const actor=actors?.getChildByName("BarnCowActor_"+i) ||
+            dialog.getChildByName("CoopActorsAndState")?.getChildByName("CoopHen_"+i);
+          if (actor?.active) tween(actor).bindNodeState(true).to(.12,{angle:5}).to(.15,{angle:-4}).to(.12,{angle:0}).start();
+        }
+        ui.toast((m && !m.hiredUntil ? "伙伴已入住" : "续约成功")+"，伙伴们很开心！");
+      }
+    }
+    const action=id===-1 || m.hiredUntil ? "续约" : "雇佣";
+    const title=action+(id===-1 ? "全部 "+first.count+" 位伙伴" : nameOf(id));
+    ui.showDialog(title,"时长 24 小时，费用 "+first.cost+" 金币。到期暂停生产，不自动扣费。",[
+      {text:"取消",skin:"neutral",cb:()=>{}},
+      {text:"确认"+action,skin:"confirm",cb:()=>commit(1,first.key)},
+    ],true,true);
+  }
+}
 
 export function feedLivestockProduction(
   ui: any,
@@ -812,7 +877,8 @@ export function feedLivestockProduction(
   const land = LandSystem.getInstance();
   if (land.getBuildingSlot(buildingSlotId)?.buildingId !== "barn") return 0;
   const production = land.getLivestockSlotProduction(buildingSlotId, livestockSlotId);
-  if (!production || production.ready) {
+  if (!production?.active) { ui.toast("请先雇佣或续约奶牛"); return 0; }
+  if (production.ready) {
     ui.toast("当前产物已经可以收获");
     return 0;
   }
@@ -846,6 +912,15 @@ function collectChickenRoomEggs(ui: any, dialog: Node, buildingSlotId: number, s
   const land = LandSystem.getInstance();
   if (land.getBuildingSlot(buildingSlotId)?.buildingId !== "chickenCoop") return;
   const inventory = InventorySystem.getInstance();
+  const chapter = GameManager.getInstance().guideStep;
+  if (chapter?.chapter === "egg" && chapter.slotId === buildingSlotId) {
+    const count = land.getLivestockSlots(buildingSlotId).reduce((sum, member) =>
+      sum + (land.getLivestockSlotProduction(buildingSlotId, member.id)?.producedCount || 0), 0);
+    if (count && !inventory.canAddItems([{itemId:"egg",count}])) {
+      ui.toast("背包满啦！收起引导，腾出空间后再来收蛋。");
+      return;
+    }
+  }
   const origin = source.worldPosition.clone();
   let total = 0;
   inventory.runBatch(() => {
@@ -984,7 +1059,7 @@ export function updateLivestockDialogProgress(ui: any) {
     updateSceneInteractionBadge(
       content.getChildByName(`LivestockSceneControl_${productionSlot.id}`),
       !productionSlot.unlocked
-        ? "待解锁"
+        ? "待雇佣"
         : production?.ready
           ? slot.buildingId === "barn"
             ? "收取牛奶"

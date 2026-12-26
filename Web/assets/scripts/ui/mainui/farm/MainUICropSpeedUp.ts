@@ -37,9 +37,14 @@ type CropMaturityDialogOptions = {
   diamondAction?: string;
   finishedText?: string;
   diamondOnly?: boolean;
+  ticketOnly?: boolean;
   ticketId?: string;
   ticketAction?: string;
   ticketMissingText?: string;
+  progressTone?: "green" | "gold";
+  isFinished?: () => boolean;
+  /** Optional system-owned ticket action, including its own deduction. */
+  useTicket?: () => boolean;
 };
 
 type MaturityPayment = "diamond" | "ticket";
@@ -172,8 +177,7 @@ export function showCropMaturityDialog(
     progressTrack,
     252,
     0,
-    new Color(220, 190, 153, 245),
-    new Color(148, 210, 112, 235),
+    options.progressTone ?? "green",
     "CropMaturityProgressFill",
     "CropMaturityProgressKnob",
     false,
@@ -181,7 +185,8 @@ export function showCropMaturityDialog(
   panel.addChild(progressTrack);
 
   const prompt = ui.makeLabel(
-    options.prompt ?? "选择钻石或加速券，立即完成本次生长",
+    options.ticketOnly ? "新手引导：请使用加速券，不消耗钻石" :
+      options.prompt ?? "选择钻石或加速券，立即完成本次生长",
     13,
     new Color(126, 96, 60, 255),
     false,
@@ -255,7 +260,7 @@ export function showCropMaturityDialog(
 
     card.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
       event?.stopPropagation?.();
-      if (closing) return;
+      if (closing || (options.ticketOnly && payment !== "ticket")) return;
       closing = true;
       tween(card)
         .to(0.07, { scale: new Vec3(0.94, 0.94, 1) }, { easing: "quadOut" })
@@ -297,6 +302,8 @@ export function showCropMaturityDialog(
   closeGraphics.moveTo(7.5, 7.5);
   closeGraphics.lineTo(-7.5, -7.5);
   closeGraphics.stroke();
+  close.active = !options.ticketOnly;
+  if (options.ticketOnly) diamondCard.card.getComponent(Button)!.interactable = false;
   bindTaskStylePressFeedback(close);
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
@@ -312,10 +319,11 @@ export function showCropMaturityDialog(
   }
 
   function finish(payment: MaturityPayment) {
+    if (options.isFinished?.() || (options.ticketOnly && payment !== "ticket")) return;
     const inventory = InventorySystem.getInstance();
     const game = GameManager.getInstance();
     if (payment === "diamond" && game.diamond < diamondCost) {
-      ui.toast(options.diamondOnly ? "钻石不足" : "钻石不足，还不能使用钻石催熟");
+      ui.toast(options.diamondOnly || options.useTicket ? "钻石不足" : "钻石不足，还不能使用钻石催熟");
       return;
     }
     if (
@@ -323,6 +331,15 @@ export function showCropMaturityDialog(
       !inventory.hasItems(ticketId, 1)
     ) {
       ui.toast(options.ticketMissingText ?? "加速券不足，请先获取农作物加速券");
+      return;
+    }
+    if (payment === "ticket" && options.useTicket) {
+      if (!options.useTicket()) {
+        ui.toast(options.finishedText ?? "当前无法使用加速券");
+        return;
+      }
+      options.refresh();
+      if (!options.isFinished?.()) ui.toast(`制作时间减少${GameValues.SPEEDUP_DURATION}秒`);
       return;
     }
     if (!options.complete()) {
@@ -379,6 +396,10 @@ export function showCropMaturityDialog(
     }
     const inventory = InventorySystem.getInstance();
     const game = GameManager.getInstance();
+    if (options.isFinished?.()) {
+      if (!closing) dismiss();
+      return;
+    }
     const progress = Math.max(0, Math.min(100, options.progress()));
     progressLabel.getComponent(Label)!.string = `${progressCaption} ${Math.floor(progress)}%`;
 
@@ -386,8 +407,7 @@ export function showCropMaturityDialog(
       progressTrack,
       252,
       progress / 100,
-      new Color(220, 190, 153, 245),
-      new Color(148, 210, 112, 235),
+      options.progressTone ?? "green",
       "CropMaturityProgressFill",
       "CropMaturityProgressKnob",
       false,
@@ -396,8 +416,8 @@ export function showCropMaturityDialog(
     const ticketCount = inventory.getItemCount(ticketId);
     refreshCard(
       diamondCard,
-      game.diamond >= diamondCost,
-      game.diamond >= diamondCost
+      !options.ticketOnly && game.diamond >= diamondCost,
+      options.ticketOnly ? "引导中不可用" : game.diamond >= diamondCost
         ? `持有 ${formatResourceCount(game.diamond)} 钻石`
         : "钻石不足",
       new Color(226, 247, 255, 255),
@@ -414,7 +434,8 @@ export function showCropMaturityDialog(
     );
   }
 
-  blocker.addComponent(Button).node.on(Node.EventType.TOUCH_END, dismiss);
+  if (options.ticketOnly) blocker.addComponent(BlockInputEvents);
+  else blocker.addComponent(Button).node.on(Node.EventType.TOUCH_END, dismiss);
   refreshStatus();
   ui.schedule(refreshStatus, 0.16);
   panel.setScale(0.88, 0.88, 1);

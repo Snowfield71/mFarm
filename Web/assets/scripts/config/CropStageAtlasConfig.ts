@@ -41,6 +41,7 @@ const CROP_STAGE_ATLAS_LAYOUT: Record<string, { page: number; row: number }> = {
   "garlic": { page: 7, row: 3 },
   "leek": { page: 8, row: 0 },
   "brusselsSprouts": { page: 8, row: 1 },
+  "oatmeal": { page: 8, row: 2 },
 };
 
 export function resolveCropStageAtlasSource(

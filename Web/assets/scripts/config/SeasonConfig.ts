@@ -2,7 +2,7 @@
 
 export const SEASONS: Season[] = ["spring", "summer", "autumn", "winter"];
 export const SEASON_LENGTH_DAYS = 7;
-export const SEASON_CYCLE_START_UTC = Date.UTC(2026, 0, 5);
+export const SEASON_CYCLE_START_UTC = Date.UTC(2026, 0, 5) - 8 * 3600000; // 1 月 5 日北京时间零点
 
 export const SEASON_LABELS: Record<Season, string> = {
   spring: "春季",
@@ -44,7 +44,7 @@ export function isSeasonAllowed(seasons?: Season[], now = Date.now()): boolean {
 /** 普通农田仅显示并允许种植符合当前现实种植季节的作物。 */
 export const ENFORCE_FARM_SEASON_RESTRICTION = true;
 
-/** 温室测试开关：false 时展示并允许种植背包中的全部已解锁种子。 */
+/** 恒温温室允许种植已解锁的当季及反季种子。 */
 export const ENFORCE_GREENHOUSE_OFF_SEASON_ONLY = false;
 
 export function seasonText(seasons?: Season[]): string {

@@ -1,12 +1,18 @@
+import { setTextButtonLabel } from "../../utils/UIWidgetFactory";
+import { ACHIEVEMENTS } from "../../../config/AchievementConfig";
+import { PLAYER_TITLES } from "../../../config/TitleConfig";
 import {
   Color,
-  Graphics,
   Label,
   Node,
   tween,
   UITransform,
   Vec3,
 } from "cc";
+import { refreshMarketplaceLevel } from "../panels/MainUIShopPanel";
+import { refreshCatalogHints, refreshCatalogLevel } from "../panels/MainUICatalogPanel";
+import { refreshOrderPanel } from "../panels/MainUIOrderPanel";
+import { ITEM_DB } from "../../../config/ItemConfig";
 import { GameManager } from "../../../core/GameManager";
 import { EventManager } from "../../../core/EventManager";
 import { CraftSystem } from "../../../systems/CraftSystem";
@@ -14,10 +20,11 @@ import { CurrencySystem } from "../../../systems/CurrencySystem";
 import type { InventorySlotSwap } from "../../../systems/InventorySystem";
 import { LandSystem, type WellWaterStored } from "../../../systems/LandSystem";
 import { ownsUtilityWellSlot, presentUtilityWellWater } from "../rooms/MainUIUtilityRooms";
-import { drawCatalogStyleProgress } from "../../utils/UIDraw";
+import { setImageProgress } from "../../utils/UIDraw";
 import { getPlayerTitle } from "../../../config/TitleConfig";
 import { getSeasonInfo, SEASON_LABELS } from "../../../config/SeasonConfig";
-import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
+import { showStyledToast } from "./MainUIDialogs";
+import { animateRewardsToInventory, animateItemToInventory } from "../shared/MainUIRewardAnimation";
 
 import { refreshPastureProductionMarker } from "../farm/MainUILandView";
 import { updatePastureCollectAllButton } from "../farm/MainUILandActions";
@@ -25,7 +32,6 @@ import { queueAvatarFeedback } from "./MainUIScene";
 
 function bindAvatarFeedback(ui: any, evt: EventManager) {
   const plant = () => queueAvatarFeedback(ui,"plant");
-  const harvest = (data?: {cropType?:string}) => queueAvatarFeedback(ui,"harvest",data?.cropType);
   const explicitWellStorage = "storeReadyWellWater" in (LandSystem.getInstance() ?? {});
   const building = (data?: {buildingId?:string;itemId?:string}) => {
     if (data?.buildingId !== "well" || !explicitWellStorage) queueAvatarFeedback(ui,"harvest",data?.itemId);
@@ -37,7 +43,7 @@ function bindAvatarFeedback(ui: any, evt: EventManager) {
   const level = () => queueAvatarFeedback(ui,"level");
   const subscriptions = [
     ["cropPlanted",plant], ["flowerHousePlanted",plant],
-    ["cropHarvested", harvest], ["buildingCollected",building], ["wellWaterStored",water],
+    ["buildingCollected",building], ["wellWaterStored",water],
     ["craftCompleted",craft], ["taskRewardClaimed",reward], ["achievementClaimed",reward],
     ["dailySignInChanged",signIn], ["levelUp",level],
   ] as const;
@@ -47,25 +53,154 @@ function bindAvatarFeedback(ui: any, evt: EventManager) {
   });
 }
 
+export function refreshGuide(ui: any) {
+  if (!ui.farmGuide) return;
+  const gm = GameManager.getInstance();
+  const marker = ui.worldSwitchButton?.getChildByName("CoopReminder");
+  if (marker) {
+    const ready = gm.coopReminder && ui.activeWorld === "farm";
+    if (ready && !marker.active) ui.toast("小葵：金币攒够啦，可以去牧场买鸡舍了！");
+    marker.active = ready;
+  }
+  ui.farmGuide.show(gm.guideStep);
+}
+
+// Coalesce a sweep into one summary and at most three distinct flights.
+// Wait until normal crop bubbles finish their synchronous cleanup.
+export function bindGrowthFeedback(ui: any, evt: EventManager) {
+  const drops = new Map<string, number>();
+  let anchor: Vec3 | undefined;
+  let waiting = false;
+  let best = -1;
+  let line = "";
+  let premium = 0;
+  let extras = 0;
+  function flush() {
+    const items = Array.from(drops, ([icon, count]) => ({ icon, count, iconType: "item" as const }));
+    const origin = anchor;
+    const message = line + (premium ? " · 溢价 +" + premium + "金" : "") +
+      (extras ? (line ? " / " : "") + "建筑增产 +" + extras : "");
+    drops.clear();
+    anchor = undefined;
+    line = "";
+    best = -1;
+    premium = extras = 0;
+    waiting = false;
+    if (!ui.node?.isValid) return;
+    if (items.length) {
+      if (!animateRewardsToInventory(ui, items, origin || ui.node.worldPosition.clone()))
+        showStyledToast(ui, items.map(r => ui.itemName(r.icon) + " ×" + r.count).join("、"));
+    } else if (message) showStyledToast(ui, message, "GrowthToast");
+  }
+  function queue() {
+    if (!waiting) ui.scheduleOnce(flush, 0);
+    waiting = true;
+  }
+  evt.on("farmRareDrop", ({ id, blockId }) => {
+    drops.set(id, (drops.get(id) || 0) + 1);
+    const tile = ui.landTiles?.find((n: Node) => n.name === "Land_" + blockId);
+    if (!anchor && tile?.isValid) anchor = tile.worldPosition.clone();
+    queue();
+  });
+  evt.on("farmQuality", data => {
+    premium += data.premium;
+    if (data.grade > best) {
+      best = data.grade;
+      line = ui.itemName(data.id) + " · " + (best ? data.label : data.rank);
+    }
+    queue();
+  });
+  evt.on("facilityBonus", data => { extras += data.count; queue(); });
+}
+
+export function syncGameDay(ui: any) {
+  const day = GameManager.getInstance().marketDay();
+  if (ui.displayedGameDay === day) return;
+  const first = ui.displayedGameDay === undefined;
+  ui.displayedGameDay = day;
+  if (first) return;
+  ui.refreshTopBar();
+  updateDailySignInEntryState(ui);
+  updateTaskNavBadge(ui);
+  if (ui.panels.signIn?.active) ui.renderDailySignInPanel();
+  if (ui.panels.task?.active) ui.refreshTaskCategoryContent();
+}
+
 export function bindEvents(ui: any) {
   const evt = EventManager.getInstance();
+  evt.on("saveNotice", (message: string) => showStyledToast(ui, message, "SaveNotice", 3));
+  bindGrowthFeedback(ui, evt);
   bindAvatarFeedback(ui,evt);
-  evt.on("goldChanged", () => ui.refreshTopBar());
+  evt.on("guideChanged", () => refreshGuide(ui));
+  evt.on("pastureChapterComplete", () => {
+    ui.toast("第二章完成！首枚鸡蛋已收好，满 5 枚记得再来收哦！");
+  });
+  evt.on("guideCompleted", () => ui.farmGuide?.finish());
+  for (const event of ["cropPlanted", "cropRemoved", "craftStarted", "craftCompleted", "inventoryChanged"]) {
+    evt.on(event, () => refreshGuide(ui));
+  }
+  evt.on("goldChanged", () => {
+    ui.refreshTopBar();
+    refreshCatalogHints(ui);
+    if (GameManager.getInstance().coopDeferred) refreshGuide(ui);
+  });
   evt.on("diamondChanged", () => ui.refreshTopBar());
   evt.on("experienceChanged", () => ui.refreshTopBar());
-  evt.on("levelUp", () => ui.refreshAll());
-  evt.on("playerTitleChanged", () => ui.refreshTopBar());
+  // Batch unlocks from the same harvest; let inventory flights finish first.
+  const medalIds = new Set<string>();
+  const titleIds = new Set<string>();
+  let scheduled = false;
+  function notifyHonors(id?: string, level?: number, season = false) {
+    if (!ui.node?.getChildByName?.("MedalEntry")) return;
+    if (id) medalIds.add(id);
+    for (const t of PLAYER_TITLES) {
+      if ((level && t.requiredLevel === level) || (id && t.achievementId === id) || (season && t.seasonCompliant))
+        titleIds.add(t.id);
+    }
+    if (scheduled || (!medalIds.size && !titleIds.size)) return;
+    scheduled = true;
+    ui.scheduleOnce(() => {
+      scheduled = false;
+      if (!ui.node.isValid) return;
+      const gm = GameManager.getInstance();
+      updateAchievementEntryState(ui);
+      const medals = ACHIEVEMENTS.filter(a => medalIds.has(a.id) && gm.claimedAchievements.indexOf(a.id) < 0);
+      const titles = PLAYER_TITLES.filter(t => titleIds.has(t.id) && gm.claimedTitleIds.indexOf(t.id) < 0);
+      medalIds.clear();
+      titleIds.clear();
+      const lines: string[] = [];
+      if (medals.length) lines.push("勋章「" + medals[0].title + "」" + (medals.length > 1 ? "等" : ""));
+      if (titles.length) lines.push("称号「" + titles[0].fullName + "」" + (titles.length > 1 ? "等" : ""));
+      if (lines.length) showStyledToast(ui, lines.map(line => line + " → 左侧领取").join("\n"), "HonorNotice", 2.6);
+    }, 1.4);
+  }
+  evt.on("seasonTitleUnlocked", () => notifyHonors(undefined, undefined, true));
+  evt.on("levelUp", (data: {newLevel:number}) => {
+    notifyHonors(undefined, data.newLevel);
+    ui.refreshLevel();
+    if (data.newLevel !== ITEM_DB.chickenCoop.unlockLevel) return;
+    // Let the HUD and chapter spotlight settle. Reward flights suppress ordinary toasts.
+    ui.scheduleOnce(() => {
+      if (ui.node.isValid && GameManager.getInstance().pastureUnlocked)
+        showStyledToast(ui,"牧场已解锁！\n点击右侧奶牛路牌前往牧场","PastureUnlocked",2.8);
+    },.35);
+  });
+  evt.on("playerTitleChanged", () => {
+    ui.refreshTopBar();
+    updateAchievementEntryState(ui);
+  });
   evt.on("inventoryChanged", (change?: InventorySlotSwap) => {
     if (ui.panels.inventory?.active) ui.refreshInventoryGrid(change);
     // Reordering does not affect catalog, tasks, or available boosts.
     if (change?.kind === "swap") return;
+    refreshOrderPanel(ui);
     const catalogUnlocked = GameManager.getInstance().getCatalogProgress().unlocked;
     if (
       ui.panels.quest?.active &&
       ui.catalogRenderedUnlocked !== catalogUnlocked
     ) {
       ui.renderQuestPanel();
-    }
+    } else refreshCatalogHints(ui);
     updateTaskNavBadge(ui);
     ui.refreshBoostEntries();
   });
@@ -75,7 +210,7 @@ export function bindEvents(ui: any) {
   evt.on("craftCompleted", (data: any) => {
     const craftBody = ui.panels.craft?.getChildByName("Body");
     const progressSection = craftBody?.children.find((child: Node) =>
-      child.name.startsWith("Crafting_"),
+      child.name === `Crafting_${data.craftId}`,
     );
     const rewardAnimated =
       !!ui.panels.craft?.active &&
@@ -90,11 +225,13 @@ export function bindEvents(ui: any) {
     if (ui.panels.craft?.active) ui.refreshCraftPanelDynamicSections();
     updateTaskNavBadge(ui);
   });
-  evt.on("achievementUnlocked", () => {
+  evt.on("achievementUnlocked", (id: string) => {
+    notifyHonors(id);
     if (ui.panels.achievement?.active) ui.refreshAchievementCategoryContent();
     updateAchievementEntryState(ui);
   });
-  evt.on("achievementClaimed", () => updateAchievementEntryState(ui));
+  for (const name of ["achievementClaimed", "titleClaimed", "medalChanged"])
+    evt.on(name, () => updateAchievementEntryState(ui));
   evt.on("taskChanged", () => {
     if (ui.panels.task?.active) ui.refreshTaskCategoryContent();
     updateTaskNavBadge(ui);
@@ -121,6 +258,7 @@ export function bindEvents(ui: any) {
       return;
     }
     ui.refreshLandBlock(data.blockId, true);
+    refreshGuide(ui);
   });
   evt.on("wellWaterStored", (reward: WellWaterStored) => {
     if (presentUtilityWellWater(ui, reward) || ui.activeWorld !== "pasture") return;
@@ -183,12 +321,23 @@ export function bindEvents(ui: any) {
   });
 }
 
+// XP, tasks and achievements have their own events. A level change is not a
+// world reload: land tiles, open dialogs and unrelated panels stay mounted.
+export function refreshLevel(ui: any) {
+  ui.refreshTopBar();
+  if (ui.panels.shop?.active) refreshMarketplaceLevel(ui);
+  if (ui.panels.quest?.active) refreshCatalogLevel(ui);
+  if (ui.panels.achievement?.active) ui.refreshAchievementCategoryContent();
+  if (ui.panels.craft?.active) ui.renderCraftPanel();
+}
+
 export function refreshAll(ui: any) {
   ui.refreshTopBar();
   ui.refreshLand();
   if (ui.panels.inventory?.active) ui.renderInventoryPanel();
   if (ui.panels.shop?.active) ui.renderShopPanel();
   if (ui.panels.craft?.active) ui.renderCraftPanel();
+  refreshOrderPanel(ui);
   if (ui.panels.quest?.active) ui.renderQuestPanel();
   if (ui.panels.task?.active) ui.renderTaskPanel();
   if (ui.panels.signIn?.active) ui.renderDailySignInPanel();
@@ -199,86 +348,38 @@ export function refreshAll(ui: any) {
 }
 
 export function refreshTopBar(ui: any) {
+  refreshGuide(ui);
+  const lock = ui.worldSwitchButton?.getChildByName("PastureLock");
+  if (lock) {
+    lock.active = ui.activeWorld !== "pasture" && !GameManager.getInstance().pastureUnlocked;
+    ui.worldSwitchButton.getChildByName("Arrow")?.setPosition(0, lock.active ? 4 : 0);
+  }
   const gm = GameManager.getInstance();
-  const level = ui.topBar
-    .getChildByName("LevelBadge")
-    ?.getChildByName("LevelText");
-  const levelBadge = ui.topBar.getChildByName("LevelBadge");
-  const equippedTitle = getPlayerTitle(gm.equippedTitleId);
-  const sceneName = ui.activeWorld === "pasture" ? "牧场" : "农场";
+  updateIdentityRows(ui, gm);
   const seasonInfo = getSeasonInfo();
   const seasonLabel = ui.topBar.getChildByName("SeasonLabel");
   if (seasonLabel) {
-    seasonLabel.getComponent(Label)!.string = `${SEASON_LABELS[seasonInfo.season]} · 第${seasonInfo.dayInSeason}天`;
-  }
-  if (level) {
-    level.getComponent(Label)!.string = `Lv.${gm.playerLevel} ${sceneName}`;
-    level.setPosition(0, equippedTitle ? 6 : 0);
-  }
-  const playerTitle = levelBadge?.getChildByName("PlayerTitleText");
-  if (playerTitle) {
-    playerTitle.active = !!equippedTitle;
-    if (equippedTitle) playerTitle.getComponent(Label)!.string = `【${equippedTitle.fullName}】`;
+    seasonLabel.getComponent(Label)!.string = `${SEASON_LABELS[seasonInfo.season]} 第${seasonInfo.dayInSeason}天`;
   }
   const currencyArea = ui.topBar.getChildByName("CurrencyArea");
   const gold = findNode(currencyArea, "GoldDisplay");
   const diamond = findNode(currencyArea, "DiamondDisplay");
-  const currencyLabels = [
-    { node: gold, value: gm.gold },
-    { node: diamond, value: gm.diamond },
-  ]
-    .filter((entry): entry is { node: Node; value: number } => !!entry.node)
-    .map(({ node, value }) => {
-      const label = node.getComponent(Label)!;
-      label.string = CurrencySystem.getInstance().format(value);
-      return { node, label };
-    });
-  if (currencyLabels.length > 0) {
-    const sharedFontSize = Math.min(
-      ...currencyLabels.map(({ node, label }) => currencyFontSize(node, label)),
-    );
-    currencyLabels.forEach(({ label }) => {
-      label.fontSize = sharedFontSize;
-      label.lineHeight = sharedFontSize + 4;
-      label.horizontalAlign = Label.HorizontalAlign.CENTER;
-      label.verticalAlign = Label.VerticalAlign.CENTER;
-    });
+  // Only update the changed value. The label owns its fixed layout and
+  // may shrink independently for unusually long compact numbers.
+  const money = CurrencySystem.getInstance();
+  for (const [node, value] of [[gold,gm.gold],[diamond,gm.diamond]] as const) {
+    const label = node?.getComponent(Label);
+    if (!label) continue;
+    const text = money.format(value);
+    if (label.string !== text) label.string = text;
   }
   const expText = ui.topBar.getChildByName("ExpBg")?.getChildByName("ExpText");
   if (expText)
     expText.getComponent(Label)!.string = `${gm.experience}/${gm.nextLevelExp}`;
-  const fill = ui.topBar.getChildByName("ExpBg")?.getChildByName("ExpFill");
-  if (fill) {
-    const expBg = ui.topBar.getChildByName("ExpBg");
-    const expW = expBg?.getComponent(UITransform)?.width || 100;
-    const paddingX = 4;
-    const innerW = Math.max(0, expW - paddingX * 2);
-    const width = Math.max(
-      0,
-      Math.min(innerW, (innerW * gm.experience) / gm.nextLevelExp),
-    );
-    const visualWidth = width > 0 ? Math.min(innerW, Math.max(width, 18)) : 0;
-    drawExpFill(fill, visualWidth);
-    fill.setPosition(-expW / 2 + paddingX + visualWidth / 2, 0);
-  }
-}
-
-function drawExpFill(node: Node, width: number) {
-  const g = node.getComponent(Graphics) || node.addComponent(Graphics);
-  g.clear();
-  if (width <= 0) return;
-
-  const height = 14;
-  const radius = height / 2;
-  g.fillColor = new Color(249, 213, 107, 255);
-  g.roundRect(-width / 2, -height / 2, width, height, radius);
-  g.fill();
-
-  if (width > 8) {
-    const warmW = width * 0.42;
-    g.fillColor = new Color(246, 185, 59, 185);
-    g.roundRect(width / 2 - warmW, -height / 2, warmW, height, radius);
-    g.fill();
+  const expBg = ui.topBar.getChildByName("ExpBg");
+  if (expBg) {
+    const width = expBg.getComponent(UITransform)!.width;
+    setImageProgress(expBg, width, 21, gm.experience / gm.nextLevelExp, "gold", "ExpFill");
   }
 }
 
@@ -290,21 +391,6 @@ function findNode(root: Node | null | undefined, name: string): Node | null {
     if (found) return found;
   }
   return null;
-}
-
-function currencyFontSize(node: Node, label: Label) {
-  const width = node.getComponent(UITransform)?.width || 50;
-  const units = Array.from(label.string).reduce((sum, char) => {
-    if (/[\u4e00-\u9fff]/.test(char)) return sum + 1;
-    if (char === ".") return sum + 0.32;
-    if (/\d/.test(char)) return sum + 0.54;
-    return sum + 0.62;
-  }, 0);
-  const fittedSize = Math.max(
-    14,
-    Math.min(18, Math.floor(width / Math.max(1, units))),
-  );
-  return fittedSize - 2;
 }
 
 function updateTaskNavBadge(ui: any) {
@@ -325,14 +411,39 @@ function updateDailySignInEntryState(ui: any) {
   badge.active = GameManager.getInstance().isDailySignInClaimable();
 }
 
+function updateIdentityRows(ui: any, gm: GameManager) {
+  const plate = ui.topBar.getChildByName("LevelBadge");
+  const level = plate?.getChildByName("LevelText")?.getComponent(Label);
+  const title = plate?.getChildByName("PlayerTitleText")?.getComponent(Label);
+  if (level) level.string = `Lv.${gm.playerLevel}`;
+  if (title) {
+    const text = getPlayerTitle(gm.equippedTitleId)?.fullName ||
+      (ui.activeWorld === "workshop" ? "工坊" : ui.activeWorld === "pasture" ? "牧场" : "农场");
+    if (title.string !== text) {
+      title.string = text;
+      // Fit five-character titles into the same 50px lane without reducing height.
+      title.node.setScale(Math.min(1, 50 / (title.fontSize * text.length)), 1, 1);
+    }
+  }
+}
+
 function updateAchievementEntryState(ui: any) {
   const badge = ui.topBar
     ?.getChildByName("Avatar")
     ?.getChildByName("AchievementEntry")
     ?.getChildByName("Badge");
-  if (!badge) return;
   const gm = GameManager.getInstance();
-  badge.active = gm.achievements.some(
+  const socket = ui.topBar?.getChildByName("LevelBadge")?.getChildByName("MedalSocket");
+  const medal = socket?.getChildByName("MedalArt");
+  if (medal) {
+    const art = ACHIEVEMENTS.find(a => a.id === gm.equippedMedalId)?.icon || "emptyMedal";
+    if ((medal as any).__uiIconRequest !== art) ui.applyUiIcon(art, medal);
+  }
+  const titles = ui.node?.getChildByName?.("TitleEntry")?.getChildByName("Badge");
+  if (titles) titles.active = PLAYER_TITLES.some(t => gm.isPlayerTitleUnlocked(t) && gm.claimedTitleIds.indexOf(t.id) < 0);
+  const medals = ui.node?.getChildByName?.("MedalEntry")?.getChildByName("Badge");
+  if (badge) badge.active = false;
+  if (medals) medals.active = gm.achievements.some(
     (id) => gm.claimedAchievements.indexOf(id) < 0,
   );
 }
@@ -341,7 +452,11 @@ export function updateCraftProgressViews(ui: any) {
   const body = ui.panels.craft?.getChildByName("Body");
   if (!body) return;
 
-  const activeCrafts = CraftSystem.getInstance().getAllActiveCrafts();
+  if (ui.workshopPage === "room") {
+    body.emit("workshop-tick");
+    return;
+  }
+  const activeCrafts = CraftSystem.getInstance().jobs(ui.workshopIndex || 0);
 
   const arrowFill = body
     .getChildByName("CraftRecipeSection")
@@ -375,18 +490,13 @@ export function updateCraftProgressViews(ui: any) {
     const displayProgress = Math.floor(progress);
     const barBg = row.getChildByName("CraftProgressBg");
     if (barBg && (barBg as any).craftProgressPercent !== displayProgress) {
-      const barW = (barBg as any).craftProgressWidth || 124;
-      drawCatalogStyleProgress(
-        barBg,
-        barW,
-        progress / 100,
-        new Color(220, 190, 153, 245),
-        new Color(148, 210, 112, 245),
-        "CraftProgressFill",
-        "CraftProgressKnob",
-        false,
-      );
+      const barW = (barBg as any).craftProgressWidth;
+      setImageProgress(barBg, barW, 12, progress / 100, "gold", "CraftProgressFill");
       (barBg as any).craftProgressPercent = displayProgress;
+      if (displayProgress === 100) {
+        const visual = row.getChildByName("CraftFinishButton")?.getChildByName("CraftFinishVisual");
+        if (visual) setTextButtonLabel(visual, "领取");
+      }
     }
     const text = row.getChildByName("CraftProgressText");
     if (text && text.getComponent(Label)!.string !== `${displayProgress}%`) {

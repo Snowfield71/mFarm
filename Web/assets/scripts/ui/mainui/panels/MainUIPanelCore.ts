@@ -16,6 +16,8 @@ import {
   tween,
   view,
 } from "cc";
+import { setTextButtonVisual } from "../../utils/UIWidgetFactory";
+import { renderOrderPanel } from "./MainUIOrderPanel";
 import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem, type InventorySlotSwap } from "../../../systems/InventorySystem";
@@ -53,7 +55,7 @@ import {
 import { PLAYER_TITLES, PlayerTitleCategory } from "../../../config/TitleConfig";
 import { SEASONS } from "../../../config/SeasonConfig";
 import { animateRewardsToInventory } from "../shared/MainUIRewardAnimation";
-import { bindCategoryTabPressFeedback, clearCatalogPanelChrome, createCatalogCloseHitArea, drawCommonPanelBackground, drawRibbonTitle, setupCategoryTabVisual } from "./MainUICatalogPanel";
+import { showCatalogDiscoveries, bindCategoryTabPressFeedback, clearCatalogPanelChrome, createCatalogCloseHitArea, drawCommonPanelBackground, drawRibbonTitle, setupCategoryTabVisual } from "./MainUICatalogPanel";
 
 
 
@@ -63,15 +65,27 @@ export function showPanel(ui: any, name: PanelName) {
     closeActivePanel(ui, name);
     return;
   }
+  const guideCraft = GameManager.getInstance().guideStep?.action === "craft";
+  if (name === "craft" && !guideCraft) {
+    if (ui.worldSwitching) return;
+    for (const key of Object.keys(ui.panels)) {
+      const panel = ui.panels[key];
+      if (panel?.active) panel.active = false;
+    }
+    updateBottomNavState(ui, name);
+    ui.switchWorld("workshop");
+    return;
+  }
   if (name === "shop") {
     ui.shopCategory =
-      ui.nextShopCategory || (ui.activeWorld === "pasture" ? "buildings" : "seeds");
+      ui.nextShopCategory || ((ui.activeWorld === "pasture" || ui.activeWorld === "workshop") ? "buildings" : "seeds");
     ui.nextShopCategory = undefined;
     ui.shopScrollOffset = 0;
   }
   if (ui.panels.inventory) ui.panels.inventory.active = name === "inventory";
   if (ui.panels.craft) ui.panels.craft.active = name === "craft";
   if (ui.panels.shop) ui.panels.shop.active = name === "shop";
+  if (ui.panels.orders) ui.panels.orders.active = name === "orders";
   if (ui.panels.quest) ui.panels.quest.active = name === "quest";
   if (ui.panels.task) ui.panels.task.active = name === "task";
   if (ui.panels.signIn) ui.panels.signIn.active = name === "signIn";
@@ -84,13 +98,18 @@ export function showPanel(ui: any, name: PanelName) {
     ui.renderInventoryPanel();
   }
   if (name === "craft") {
+    ui.workshopPage = "guide";
+    ui.workshopIndex = 0;
+    ui.selectedCraftRecipeId = "R001";
     ui.renderCraftPanel();
   }
   if (name === "shop") {
     ui.renderShopPanel();
   }
+  if (name === "orders") renderOrderPanel(ui);
   if (name === "quest") {
     ui.renderQuestPanel();
+    showCatalogDiscoveries(ui);
   }
   if (name === "task") {
     ui.renderTaskPanel();
@@ -117,7 +136,7 @@ export function updateBottomNavState(ui: any, active: PanelName) {
   const nav = ui.node.getChildByName("BottomNav");
   if (!nav) return;
 
-  const panels: PanelName[] = ["inventory", "craft", "task", "quest"];
+  const panels: PanelName[] = ["inventory", "craft", "task", "orders"];
   for (const panel of panels) {
     const btn = nav.getChildByName(`Nav_${panel}`);
     if (!btn) continue;
@@ -220,6 +239,11 @@ export function renderInventoryPanel(ui: any) {
 }
 
 
+// The item layer follows its stack on drag. Keep the same cells and scroll
+// container when consuming a stack, including when the last item disappears.
+type BagEntry = { slot: { itemId: string; count: number }; slotIndex: number };
+const stackByLayer = new WeakMap<Node, BagEntry["slot"]>();
+const updateGrid = new WeakMap<Node, (entries: BagEntry[]) => void>();
 const inventoryCellsByViewport = new WeakMap<Node, Map<number, Node>>();
 
 function swapInventoryItemLayers(viewport: Node, swap: InventorySlotSwap) {
@@ -244,10 +268,6 @@ export function refreshInventoryGrid(ui: any, swap?: InventorySlotSwap) {
   if (!body) return;
   const viewport = body.getChildByName("InventoryViewport");
   if (viewport && swap && swapInventoryItemLayers(viewport, swap)) return;
-  if (viewport) {
-    viewport.removeFromParent();
-    viewport.destroy();
-  }
   drawInventoryGridContent(ui, body, InventorySystem.getInstance());
 }
 
@@ -261,7 +281,10 @@ export function drawInventoryGridContent(ui: any, body: Node, inv: InventorySyst
   while (entries.length < 16) {
     entries.push({ slot: { itemId: "", count: 0 }, slotIndex: -1 });
   }
-  drawInventoryGrid(ui, body, entries);
+  const viewport = body.getChildByName("InventoryViewport");
+  const update = viewport && updateGrid.get(viewport);
+  if (update) update(entries);
+  else drawInventoryGrid(ui, body, entries);
 }
 
 
@@ -310,10 +333,19 @@ const INVENTORY_CATEGORY_TABS = [
 
 export type InventoryCategory = typeof INVENTORY_CATEGORY_TABS[number]["id"];
 
-/** The bag's exact category art and proportions, without the optional icons. */
+/** Storage and house share the bag tab art and icon/text alignment. */
 export function mountTextInventoryCategoryTabs(
   ui: any, parent: Node, width: number, y: number,
   onSelect: (category: InventoryCategory) => void,
+) {
+  return mountTextCategoryTabs(ui, parent, width, y, INVENTORY_CATEGORY_TABS, onSelect);
+}
+
+// The four selected-state PNGs share a single fixed set of label/hit anchors.
+export function mountTextCategoryTabs<K extends string>(
+  ui: any, parent: Node, width: number, y: number,
+  categories: readonly { id: K; text: string; icon: string; iconSize: number; iconHeight?: number }[] & { readonly length: 4 },
+  onSelect: (category: K) => void,
 ) {
   const root = new Node("InventoryTextCategoryTabs");
   root.setPosition(0, y);
@@ -323,14 +355,21 @@ export function mountTextInventoryCategoryTabs(
   const art = new Node("InventoryCategoryTabsImage");
   art.addComponent(UITransform).setContentSize(width, height);
   root.addChild(art);
-  let selected: InventoryCategory | undefined;
-  const buttons = INVENTORY_CATEGORY_TABS.map((tab, i) => {
+  let selected: K | undefined;
+  const buttons = categories.map((tab, i) => {
+    const geometry = INVENTORY_CATEGORY_TABS[i];
+    const center = geometry.visualX * factor;
+    const picture = new Node("CategoryIcon_" + tab.id);
+    picture.addComponent(UITransform).setContentSize(tab.iconSize * factor, (tab.iconHeight ?? tab.iconSize) * factor);
+    picture.setPosition(center - 15, 0);
+    root.addChild(picture);
+    ui.applyUiIcon(tab.icon, picture);
     const label: Node = ui.makeLabel(tab.text, 13, new Color(67,30,14), true,
-      tab.visualX * factor, 0, 56 * factor, 22);
+      center + 12, 0, 32, 22);
     root.addChild(label);
     const hit = new Node("StorageCategory_" + tab.id);
-    hit.setPosition(tab.visualX * factor, 0);
-    hit.addComponent(UITransform).setContentSize(tab.width * factor, height);
+    hit.setPosition(geometry.visualX * factor, 0);
+    hit.addComponent(UITransform).setContentSize(geometry.width * factor, height);
     const button = hit.addComponent(Button);
     hit.on(Node.EventType.TOUCH_END, (event: any) => {
       event?.stopPropagation?.();
@@ -339,11 +378,11 @@ export function mountTextInventoryCategoryTabs(
     root.addChild(hit);
     return button;
   });
-  return { root, select(category: InventoryCategory) {
+  return { root, select(category: K) {
     if (selected === category) return;
     selected = category;
-    ui.applyUiIcon(INVENTORY_CATEGORY_TABS.find(t => t.id === category)!.image, art);
-    for (const [i, button] of buttons.entries()) button.interactable = INVENTORY_CATEGORY_TABS[i].id !== category;
+    ui.applyUiIcon(INVENTORY_CATEGORY_TABS[categories.findIndex(tab => tab.id === category)].image, art);
+    for (const [i, button] of buttons.entries()) button.interactable = categories[i].id !== category;
   }};
 }
 
@@ -438,10 +477,7 @@ export function inventorySlotMatchesCategory(itemId: string, category: string) {
 export function drawInventoryGrid(
   ui: any,
   body: Node,
-  entries: Array<{
-    slot: { itemId: string; count: number };
-    slotIndex: number;
-  }>,
+  entries: BagEntry[],
 ) {
   const viewportW = 284;
   const viewportH = 328;
@@ -456,11 +492,11 @@ export function drawInventoryGrid(
   const cellH = 72;
   const gapX = 6;
   const gapY = 6;
-  const rows = Math.max(1, Math.ceil(entries.length / cols));
   const gridW = cols * cellW + (cols - 1) * gapX;
-  const gridH = rows * cellH + Math.max(0, rows - 1) * gapY;
   const gridPaddingY = 8;
-  const contentH = Math.max(viewportH, gridH + gridPaddingY * 2);
+  const heightFor = (n: number) => Math.max(viewportH,
+    Math.ceil(n / cols) * (cellH + gapY) - gapY + gridPaddingY * 2);
+  const contentH = heightFor(entries.length);
   const content = new Node("InventoryContent");
   content.addComponent(UITransform).setContentSize(viewportW, contentH);
   viewport.addChild(content);
@@ -474,70 +510,45 @@ export function drawInventoryGrid(
 
   const cellsBySlot = new Map<number, Node>();
   inventoryCellsByViewport.set(viewport, cellsBySlot);
-  entries.forEach(({ slot, slotIndex }, index) => {
-    const col = index % cols;
-    const row = Math.floor(index / cols);
-    const cell = new Node(`InventorySlot_${slotIndex}`);
-    if (slotIndex >= 0) cellsBySlot.set(slotIndex, cell);
+  const bindings = new WeakMap<Node, { index: number }>();
+  const makeCell = ({ slot, slotIndex }: BagEntry) => {
+    const cell = new Node();
+    const binding = { index: slotIndex };
+    bindings.set(cell, binding);
     cell.addComponent(UITransform).setContentSize(cellW, cellH);
-    cell.setScale(1, 1, 1);
-    cell.setPosition(
-      -gridW / 2 + cellW / 2 + col * (cellW + gapX),
-      contentH / 2 - gridPaddingY - cellH / 2 - row * (cellH + gapY),
-    );
     const cellBackground = new Node("InventorySlotBackground");
     cellBackground.addComponent(UITransform).setContentSize(cellW, cellH);
-    fillRoundRect(
-      cellBackground,
-      cellW,
-      cellH,
-      9,
-      slot.itemId
-        ? new Color(239, 207, 159, 238)
-        : new Color(239, 222, 191, 130),
-    );
-    strokeRoundRect(
-      cellBackground,
-      cellW,
-      cellH,
-      9,
-      new Color(202, 161, 108, 180),
-      1.4,
-    );
+    ui.applyUiIcon("inventorySlotSkin", cellBackground);
+    if (!slot.itemId) cellBackground.addComponent(UIOpacity).opacity = 118;
     cell.addChild(cellBackground);
 
     if (slot.itemId) {
       const itemLayer = new Node("InventorySlotItem");
       itemLayer.addComponent(UITransform).setContentSize(cellW, cellH);
       cell.addChild(itemLayer);
-      const icon = ui.createItemIcon(slot.itemId, 43, true);
-      icon.setPosition(0, 8);
+      stackByLayer.set(itemLayer, slot);
+      const icon = ui.createItemIcon(slot.itemId, 37, true);
+      icon.setPosition(0, 15);
       itemLayer.addChild(icon);
-      itemLayer.addChild(
-        ui.makeLabel(
-          `x${slot.count}`,
-          11,
-          new Color(63, 31, 20),
-          true,
-          17,
-          -5,
-          34,
-          16,
-        ),
-      );
-      itemLayer.addChild(
-        ui.makeLabel(
-          ui.itemName(slot.itemId),
-          10,
-          new Color(70, 38, 23),
-          true,
-          0,
-          -26,
-          60,
-          16,
-        ),
-      );
-      const originalPosition = cell.position.clone();
+      const name: Node = ui.makeLabel(ui.itemName(slot.itemId), 10,
+        new Color(91, 52, 26), true, 0, -8, 58, 14);
+      const action = getItem(slot.itemId)?.bagAction;
+      const count: Node = ui.makeLabel(`x${slot.count}`, 10,
+        new Color(102, 60, 30), true, action ? -17 : 0, -25, action ? 24 : 52, 14);
+      count.name = "BagCount";
+      if (action) {
+        const badge = new Node("BagAction");
+        badge.setPosition(12, -24);
+        setTextButtonVisual(ui, badge, "confirm", action, 34, 18, 10);
+        itemLayer.addChild(badge);
+      }
+      for (const caption of [name, count]) {
+        const label = caption.getComponent(Label)!;
+        label.enableWrapText = false;
+        label.overflow = Label.Overflow.SHRINK;
+        itemLayer.addChild(caption);
+      }
+      let originalPosition = cell.position.clone();
       const dragPointerOffset = new Vec3();
       const dragPointerPosition = new Vec3();
       let dragDistance = 0;
@@ -547,6 +558,7 @@ export function drawInventoryGrid(
         event?.stopPropagation?.();
         draggedItem = cell.getChildByName("InventorySlotItem");
         if (!draggedItem) return;
+        originalPosition = cell.position.clone();
         dragDistance = 0;
         (cell as any).__dragged = false;
         const pointer = event?.getUILocation?.();
@@ -595,6 +607,7 @@ export function drawInventoryGrid(
         item.setScale(1, 1, 1);
         if (!(cell as any).__dragged) return;
 
+        const slotIndex = binding.index;
         let toIndex = slotIndex;
         let nearestDistance = Number.POSITIVE_INFINITY;
         cellsBySlot.forEach((candidate, candidateSlot) => {
@@ -621,6 +634,7 @@ export function drawInventoryGrid(
           return;
         }
         ui.inventoryScrollOffset = scrollView.getScrollOffset().y;
+        const slotIndex = binding.index;
         const currentSlot = InventorySystem.getInstance().slots[slotIndex];
         if (!currentSlot?.itemId) return;
         const item = getItem(currentSlot.itemId);
@@ -634,7 +648,44 @@ export function drawInventoryGrid(
       });
     }
     content.addChild(cell);
-  });
+    return cell;
+  };
+
+  const update = (next: BagEntry[]) => {
+    const byStack = new Map<BagEntry["slot"], Node>();
+    const blanks: Node[] = [];
+    const unused = new Set(content.children);
+    for (const cell of content.children) {
+      const layer = cell.getChildByName("InventorySlotItem");
+      if (layer) byStack.set(stackByLayer.get(layer)!, cell);
+      else blanks.push(cell);
+    }
+    const height = heightFor(next.length);
+    const offset = Math.min(height - viewportH, Math.max(0, ui.inventoryScrollOffset || 0));
+    content.getComponent(UITransform)!.setContentSize(viewportW, height);
+    content.setPosition(0, -(height - viewportH) / 2 + offset);
+    ui.inventoryScrollOffset = offset;
+    cellsBySlot.clear();
+    next.forEach((entry, index) => {
+      const { slot, slotIndex } = entry;
+      const existing = slot.itemId ? byStack.get(slot) : blanks.shift();
+      const cell = existing || makeCell(entry);
+      unused.delete(cell);
+      bindings.get(cell)!.index = slotIndex;
+      cell.name = `InventorySlot_${slotIndex}`;
+      if (slotIndex >= 0) cellsBySlot.set(slotIndex, cell);
+      const count = existing?.getChildByName("InventorySlotItem")
+        ?.getChildByName("BagCount")?.getComponent(Label);
+      if (count && count.string !== "x" + slot.count) count.string = "x" + slot.count;
+      cell.setPosition(
+        -gridW / 2 + cellW / 2 + (index % cols) * (cellW + gapX),
+        height / 2 - gridPaddingY - cellH / 2 - Math.floor(index / cols) * (cellH + gapY),
+      );
+    });
+    unused.forEach(cell => { cell.removeFromParent(); cell.destroy(); });
+  };
+  updateGrid.set(viewport, update);
+  update(entries);
 
   attachPanelScrollState(
     ui,

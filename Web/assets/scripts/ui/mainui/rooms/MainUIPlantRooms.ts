@@ -46,22 +46,32 @@ import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDIN
 
 
 
-// Measured at the center of each visible soil recess in the 336×602 panel.
-const PLANT_EXPANSION_CENTERS = {
-  garden: [[102, 262], [166, 262], [230, 262], [80, 327], [61, 381], [166, 382], [251, 327], [268, 381]],
-  greenhouse: [[103, 285], [168, 285], [229, 285], [82, 363], [166, 363], [254, 363]],
-} as const;
-
 type PlantRoomPot = Node & { __harvestReady?: boolean };
+
+// Bench centres and touch bounds are in 752 × 1359 source pixels, in save-slot order.
+// Visible pot widths in dialog pixels. The room packer uses these same anchors for the rings.
+const FLOWER_PLACEMENTS = [
+  { x: 236.5, centerY: 637, potWidth: 32, growthSize: 96, badge: "flowerRoomExpand", hitW: 112, hitH: 30 },
+  { x: 377, centerY: 637, potWidth: 32, growthSize: 96, badge: "flowerRoomExpand1", hitW: 120, hitH: 30 },
+  { x: 517.5, centerY: 637, potWidth: 32, growthSize: 96, badge: "flowerRoomExpand2", hitW: 112, hitH: 30 },
+  { x: 184, centerY: 777, potWidth: 35, growthSize: 99, badge: "flowerRoomExpand3", hitW: 128, hitH: 42 },
+  { x: 148, centerY: 880, potWidth: 39, growthSize: 61, badge: "flowerRoomExpand4", hitW: 148, hitH: 52 },
+  { x: 377, centerY: 890.5, potWidth: 39, growthSize: 108, badge: "flowerRoomExpand5", hitW: 140, hitH: 44 },
+  { x: 569, centerY: 777, potWidth: 35, growthSize: 99, badge: "flowerRoomExpand6", hitW: 128, hitH: 42 },
+  { x: 607, centerY: 880, potWidth: 39, growthSize: 61, badge: "flowerRoomExpand7", hitW: 148, hitH: 52 },
+] as const;
+const GREENHOUSE_PLACEMENTS = [
+  { x: 225, centerY: 695.5, potWidth: 32, growthSize: 104, badge: "sceneGreenhouseSlotPlus", hitW: 128, hitH: 31 },
+  { x: 377, centerY: 696, potWidth: 32, growthSize: 104, badge: "sceneGreenhouseSlotPlus1", hitW: 112, hitH: 31 },
+  { x: 528.5, centerY: 696, potWidth: 32, growthSize: 104, badge: "sceneGreenhouseSlotPlus2", hitW: 128, hitH: 31 },
+  { x: 179, centerY: 851.5, potWidth: 39, growthSize: 116, badge: "sceneGreenhouseSlotPlus3", hitW: 164, hitH: 48 },
+  { x: 377, centerY: 851.5, potWidth: 39, growthSize: 116, badge: "sceneGreenhouseSlotPlus4", hitW: 144, hitH: 46 },
+  { x: 575, centerY: 851.5, potWidth: 39, growthSize: 116, badge: "sceneGreenhouseSlotPlus5", hitW: 164, hitH: 48 },
+] as const;
 
 export function isPlantRoomPotReady(node: Node | null | undefined): boolean {
   return (node as PlantRoomPot | undefined)?.__harvestReady === true;
 }
-
-const PLANT_EXPANSION_FOOTPRINTS = {
-  garden: [[78, 24], [82, 26], [78, 24], [104, 32], [116, 40], [100, 38], [104, 32], [116, 40]],
-  greenhouse: [[88, 28], [84, 28], [84, 26], [120, 42], [102, 40], [116, 42]],
-} as const;
 
 export function renderPlantRoomFillers(
   ui: any,
@@ -76,34 +86,9 @@ export function renderPlantRoomFillers(
   const greenhouseSlots = !isFlowerhouse
     ? land.getGreenhouseBlocksForBuilding(buildingSlotId)
     : [];
-  type PlantRoomPlacement = {
-    x: number;
-    potCenterY: number;
-    potWidth: number;
-    potHeight: number;
-    growthSize: number;
-    rotation: number;
-  };
-  // Plant and pot placement is independent of the centered lock and its hit box.
-  const sourcePlacements: PlantRoomPlacement[] = isFlowerhouse
-    ? [
-        { x: 228, potCenterY: 571, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 372, potCenterY: 571, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 515, potCenterY: 571, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 177, potCenterY: 738, potWidth: 88, potHeight: 64, growthSize: 114, rotation: 0 },
-        { x: 139, potCenterY: 861, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 372, potCenterY: 862, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-        { x: 564, potCenterY: 738, potWidth: 88, potHeight: 64, growthSize: 114, rotation: 0 },
-        { x: 602, potCenterY: 861, potWidth: 100, potHeight: 72, growthSize: 130, rotation: 0 },
-      ]
-    : [
-        { x: 233, potCenterY: 629, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 375, potCenterY: 629, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 513, potCenterY: 629, potWidth: 100, potHeight: 72, growthSize: 128, rotation: 0 },
-        { x: 189, potCenterY: 826, potWidth: 100, potHeight: 62, growthSize: 128, rotation: 0 },
-        { x: 371, potCenterY: 826, potWidth: 100, potHeight: 62, growthSize: 128, rotation: 0 },
-        { x: 558, potCenterY: 826, potWidth: 100, potHeight: 62, growthSize: 128, rotation: 0 },
-      ];
+  const sourcePlacements = isFlowerhouse ? FLOWER_PLACEMENTS : GREENHOUSE_PLACEMENTS;
+  const scaleX = FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH;
+  const scaleY = FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT;
   const slots: any[] = isFlowerhouse ? flowerSlots : greenhouseSlots;
   sourcePlacements.forEach((placement, index) => {
     if (onlySlotIndex !== undefined && index !== onlySlotIndex) return;
@@ -111,19 +96,13 @@ export function renderPlantRoomFillers(
       ? !!slots[index]?.unlocked
       : !!slots[index]?.greenhouseUnlocked;
     if (!unlocked) {
-      const [x, y] = PLANT_EXPANSION_CENTERS[scene][index];
       const hit = new Node(`PlantRoomSlot_${index}`);
-      hit.setPosition(x - FARM_BUILDING_DIALOG_WIDTH / 2, FARM_BUILDING_DIALOG_HEIGHT / 2 - y);
-      hit.addComponent(UITransform).setContentSize(42, 26);
+      hit.setPosition(interiorSourceXToDialog(placement.x), interiorSourceYToDialog(placement.centerY));
+      const width = placement.hitW * scaleX;
+      const height = placement.hitH * scaleY;
+      hit.addComponent(UITransform).setContentSize(Math.max(42, width), Math.max(26, height));
       layer.addChild(hit);
-      // Restore the original foreshortened silhouette without moving the hit center.
-      const [w, h] = PLANT_EXPANSION_FOOTPRINTS[scene][index];
-      addInteriorFillerIcon(ui, hit, "PlanterExpansionIcon",
-        "sceneGreenhouseSlotPlus",
-        0, 0,
-        w * 256 / 220 * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
-        h * 256 / 220 * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
-        placement.rotation);
+      addInteriorFillerIcon(ui, hit, "PlanterExpansionIcon", placement.badge, 0, 0, placement.potWidth * 0.49, placement.potWidth * 0.36, 0);
       hit.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
         event?.stopPropagation?.();
         if (isFlowerhouse) handleFlowerHouseSlotUnlock(ui, buildingSlotId, index);
@@ -131,37 +110,20 @@ export function renderPlantRoomFillers(
       });
       return;
     }
-    const renderSourceWidth = placement.potWidth;
-    const renderSourceHeight = placement.potHeight;
-    const renderSourceY = placement.potCenterY;
-    const recessRotation = placement.rotation;
-    // All flower and seasonal crop stage canvases are 512 px tall and share a
-    // visible bottom at y=480. Align that visible bottom with the centre of the
-    // pot's painted soil opening (y=102 inside its 175 px visible-alpha box),
-    // so stages 1/2/3 use one contact line instead of appearing to float.
-    const potSoilContactY =
-      placement.potCenterY + placement.potHeight * (102 - 127.5) / 175;
-    const growthSourceY =
-      potSoilContactY - placement.growthSize * (480 - 256) / 512;
-    // Lift both room types by three dialog pixels: the visible stage bottom now
-    // sits in the vertical middle of the painted soil instead of on its rim.
-    const growthDialogY = interiorSourceYToDialog(growthSourceY) + 3;
-    // The shared 256 x 192 pot has a 209 x 172 visible-alpha box.
-    // Compensate for padding to retain the existing slot footprints.
+    // y=148 is the foot ellipse centre (177 is its bottom edge), y=59 the soil in both 256×192 pot frames.
+    const potHeight = placement.potWidth * 0.74;
+    const texel = potHeight / 163;
+    const potY = interiorSourceYToDialog(placement.centerY) + (148 - 96) * texel;
+    const growthDialogY = potY + (96 - 59) * texel + placement.growthSize * scaleY * (480 - 256) / 512;
     const flowerProduction = isFlowerhouse ? land.getFlowerHouseSlotProduction(buildingSlotId, index) : null;
     const greenhouseBlock = isFlowerhouse ? undefined : slots[index] as LandBlock | undefined;
     const harvestReady = isFlowerhouse ? !!flowerProduction?.ready
       : !!greenhouseBlock?.cropType && greenhouseBlock.state === "harvesting";
-    const alphaWidth = 209;
-    const alphaHeight = 172;
     const node = addInteriorFillerIcon(
       ui, layer, `PlantRoomSlot_${index}`,
-      harvestReady ? "greenhousePotReady" : "greenhousePot",
+      isFlowerhouse ? (harvestReady ? "flowerRoomPotReady" : "flowerRoomPot") : harvestReady ? "greenhousePotReady" : "greenhousePot",
       interiorSourceXToDialog(placement.x),
-      interiorSourceYToDialog(renderSourceY),
-      renderSourceWidth * 256 / alphaWidth * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
-      renderSourceHeight * 192 / alphaHeight * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
-      recessRotation,
+      potY, placement.potWidth * 256 / 200, texel * 192, 0,
     );
     (node as PlantRoomPot).__harvestReady = harvestReady;
     if (isFlowerhouse) {
@@ -180,7 +142,7 @@ export function renderPlantRoomFillers(
           growthDialogY,
           placement.growthSize * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH,
           placement.growthSize * FARM_BUILDING_DIALOG_HEIGHT / FARM_BUILDING_SOURCE_HEIGHT,
-          recessRotation,
+          0,
         );
         growth.setSiblingIndex(layer.children.length - 1);
         (growth as any).__flowerGrowthIconKey = flowerHouseGrowthIconKey(flowerSlot.flowerId, production);
@@ -195,19 +157,23 @@ export function renderPlantRoomFillers(
       });
     } else {
       if (greenhouseBlock?.cropType) {
-        // Crop growth stages live in the item texture cache, not UI_ASSETS.
-        // createItemIcon resolves `${crop}_stage_1/2/3` correctly and returns
-        // the node with its SpriteFrame attached.
-        const cropDisplaySize =
-          placement.growthSize * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH;
-        const crop = ui.createItemIcon(getCropVisualId(greenhouseBlock), cropDisplaySize);
+        // Only the indoor mature tomato uses the room illustration. Other
+        // crops retain their seasonal atlas and the original refresh key.
+        const cropDisplaySize = placement.growthSize * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH;
+        const visualId = getCropVisualId(greenhouseBlock);
+        const indoorTomato = visualId.startsWith("tomato_stage_3_");
+        const crop: Node = indoorTomato ? new Node() : ui.createItemIcon(visualId, cropDisplaySize);
+        if (indoorTomato) {
+          crop.addComponent(UITransform).setContentSize(cropDisplaySize, cropDisplaySize);
+          ui.applyUiIcon("greenhouseTomatoMature", crop);
+        }
         crop.name = `GreenhousePotCrop_${greenhouseBlock.id}`;
-        (crop as any).__greenhouseVisualId = getCropVisualId(greenhouseBlock);
+        (crop as any).__greenhouseVisualId = visualId;
         crop.setPosition(
           interiorSourceXToDialog(placement.x),
           growthDialogY,
         );
-        crop.setRotationFromEuler(0, 0, recessRotation);
+        crop.setRotationFromEuler(0, 0, 0);
         crop.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
           event?.stopPropagation?.();
           handleGreenhouseScenePotClick(
@@ -462,8 +428,7 @@ export function handleGreenhouseScenePotClick(
   if (block.state === "harvesting") {
     const cropId = land.harvestGreenhouseCrop(greenhouseSlotId);
     if (!cropId) return;
-    const count = getItem(cropId)?.harvestCount ?? 1;
-    InventorySystem.getInstance().addItem(cropId, count);
+    const count = GameManager.getInstance().storeHarvest(cropId, "greenhouse");
     const animated = animateItemToInventory(
       ui,
       cropId,
@@ -585,12 +550,15 @@ export function handleFlowerHouseSlotUnlock(
   const slot = land.getFlowerHouseSlots(buildingSlotId)[flowerSlotId];
   if (!slot || slot.unlocked) return;
   const cost = land.getFlowerHouseSlotUnlockCost(flowerSlotId);
+  let closed = false;
   ui.showDialog("解锁花房花盆", `消耗 ${cost} 金币解锁这个花盆位置`, [
-    { text: "稍后", skin: "neutral", cb: () => {} },
+    { text: "稍后", skin: "neutral", cb: () => { closed = true; } },
     {
       text: "解锁",
       skin: "confirm",
       cb: () => {
+        if (closed || land.getFlowerHouseSlots(buildingSlotId)[flowerSlotId]?.unlocked !== false) return;
+        closed = true;
         const gm = GameManager.getInstance();
         if (!gm.spendGold(cost)) {
           ui.toast("金币不足");
@@ -602,11 +570,12 @@ export function handleFlowerHouseSlotUnlock(
           return;
         }
         ui.refreshTopBar();
-        refreshPlantRoomFillerLayer(
+        refreshPlantRoomSlot(
           ui,
           ui.dialogRoot.getChildByName("ProductionSceneDialog"),
           "garden",
           buildingSlotId,
+          flowerSlotId,
         );
         ui.toast("花房花盆已解锁");
       },
@@ -1100,8 +1069,7 @@ export function handleGreenhouseSlotClick(ui: any, slotId: number) {
   if (block.state === "harvesting") {
     const cropId = land.harvestGreenhouseCrop(slotId);
     if (!cropId) return;
-    const count = getItem(cropId)?.harvestCount ?? 1;
-    InventorySystem.getInstance().addItem(cropId, count);
+    const count = GameManager.getInstance().storeHarvest(cropId, "greenhouse");
     const dialog = ui.dialogRoot.getChildByName("GreenhouseDialog");
     const content = dialog?.getChildByName("GreenhouseDialogContent");
     const slot = content?.getChildByName(`GreenhouseSlot_${slotId}`);
@@ -1120,15 +1088,18 @@ export function handleGreenhouseSlotUnlock(ui: any, slotId: number) {
   const land = LandSystem.getInstance();
   if (land.isGreenhouseSlotUnlocked(slotId)) return;
   const cost = land.getGreenhouseSlotUnlockCost(slotId);
+  let closed = false;
   ui.showDialog(
     "解锁温室花盆",
     `消耗 ${cost} 金币解锁这个花盆位置`,
     [
-      { text: "稍后", skin: "neutral", cb: () => {} },
+      { text: "稍后", skin: "neutral", cb: () => { closed = true; } },
       {
         text: "解锁",
         skin: "confirm",
         cb: () => {
+          if (closed || !land.getGreenhouseBlock(slotId) || land.isGreenhouseSlotUnlocked(slotId)) return;
+          closed = true;
           const gm = GameManager.getInstance();
           if (!gm.spendGold(cost)) {
             ui.toast("金币不足");
@@ -1141,11 +1112,12 @@ export function handleGreenhouseSlotUnlock(ui: any, slotId: number) {
           }
           ui.refreshTopBar();
           refreshGreenhouseDialog(ui);
-          refreshPlantRoomFillerLayer(
+          refreshPlantRoomSlot(
             ui,
             ui.dialogRoot.getChildByName("GreenhouseDialog"),
             "greenhouse",
             ui.activeGreenhouseBuildingSlotId,
+            slotId,
           );
           ui.toast("温室花盆已解锁");
         },

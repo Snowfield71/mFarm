@@ -1,0 +1,312 @@
+{
+  "common/interior_scenes/atlas_flowerhouse": {
+    "width": 2048,
+    "height": 2048,
+    "parts": {
+      "flowerhouse/growth/flower_sunflower_stages_sheet": {
+        "x": 0,
+        "y": 0,
+        "w": 1536,
+        "h": 512
+      },
+      "flowerhouse/growth/flower_flower_stages_sheet": {
+        "x": 0,
+        "y": 512,
+        "w": 1536,
+        "h": 512
+      },
+      "flowerhouse/growth/flower_tulip_stages_sheet": {
+        "x": 0,
+        "y": 1024,
+        "w": 1536,
+        "h": 512
+      },
+      "flowerhouse/growth/flower_rose_stages_sheet": {
+        "x": 0,
+        "y": 1536,
+        "w": 1536,
+        "h": 512
+      },
+      "flowerhouse/bg_flower_slot_card": {
+        "x": 1536,
+        "y": 0,
+        "w": 272,
+        "h": 400
+      },
+      "flowerhouse/seeds/seed_flower_sunflower": {
+        "x": 1536,
+        "y": 400,
+        "w": 256,
+        "h": 256
+      },
+      "flowerhouse/seeds/seed_flower_flower": {
+        "x": 1792,
+        "y": 400,
+        "w": 256,
+        "h": 256
+      },
+      "flowerhouse/seeds/seed_flower_tulip": {
+        "x": 1536,
+        "y": 656,
+        "w": 256,
+        "h": 256
+      },
+      "flowerhouse/seeds/seed_flower_rose": {
+        "x": 1792,
+        "y": 656,
+        "w": 256,
+        "h": 256
+      },
+      "greenhouse/pot_greenhouse": {
+        "x": 1536,
+        "y": 912,
+        "w": 256,
+        "h": 192
+      },
+      "greenhouse/pot_greenhouse_ready": {
+        "x": 1792,
+        "y": 912,
+        "w": 256,
+        "h": 192
+      },
+      "flowerhouse/slot_badges": {
+        "x": 1536,
+        "y": 1104,
+        "w": 384,
+        "h": 288
+      }
+    }
+  },
+  "common/interior_scenes/atlas_greenhouse": {
+    "width": 1536,
+    "height": 512,
+    "parts": {
+      "greenhouse/tomato_mature": {
+        "x": 0,
+        "y": 0,
+        "w": 512,
+        "h": 512
+      },
+      "greenhouse/pot_greenhouse": {
+        "x": 512,
+        "y": 0,
+        "w": 256,
+        "h": 192
+      },
+      "greenhouse/pot_greenhouse_ready": {
+        "x": 768,
+        "y": 0,
+        "w": 256,
+        "h": 192
+      },
+      "greenhouse/icon_greenhouse_slot_unlock": {
+        "x": 1024,
+        "y": 0,
+        "w": 256,
+        "h": 192
+      },
+      "greenhouse/slot_badges": {
+        "x": 1152,
+        "y": 192,
+        "w": 384,
+        "h": 216
+      }
+    }
+  },
+  "common/interior_scenes/atlas_barn": {
+    "width": 2016,
+    "height": 1359,
+    "parts": {
+      "livestock/barn/groomMudA": { "x": 1512, "y": 1080, "w": 112, "h": 112 },
+      "livestock/barn/groomMudB": { "x": 1636, "y": 1080, "w": 112, "h": 112 },
+      "livestock/barn/groomPuff": { "x": 1760, "y": 1080, "w": 112, "h": 112 },
+      "livestock/barn/groomSpark": { "x": 1884, "y": 1080, "w": 112, "h": 112 },
+      "livestock/barn/foreground_barn_fence": {
+        "x": 0,
+        "y": 0,
+        "w": 752,
+        "h": 1359
+      },
+      "livestock/barn/rear_barn_fence": {
+        "x": 752,
+        "y": 0,
+        "w": 752,
+        "h": 1359
+      },
+      "livestock/barn/milk": {
+        "x": 1504,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "livestock/barn/icon_barn_milk_grip": {
+        "x": 1760,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      },
+      "livestock/barn/portrait_barn_moo": {
+        "x": 1504,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "livestock/barn/portrait_barn_da": {
+        "x": 1760,
+        "y": 256,
+        "w": 256,
+        "h": 256
+      },
+      "livestock/barn/icon_barn_brush": {
+        "x": 1504,
+        "y": 512,
+        "w": 256,
+        "h": 256
+      },
+      "livestock/barn/actor_barn_moo": {
+        "x": 1760,
+        "y": 512,
+        "w": 248,
+        "h": 242
+      },
+      "livestock/barn/actor_barn_da": {
+        "x": 1760,
+        "y": 754,
+        "w": 248,
+        "h": 242
+      },
+      "livestock/barn/pointer_barn_cow": {
+        "x": 1504,
+        "y": 768,
+        "w": 96,
+        "h": 128
+      }
+    }
+  },
+  "common/interior_scenes/atlas_chicken": {
+    "width": 1536,
+    "height": 944,
+    "parts": {
+      "livestock/chicken/hen_white_poses": {
+        "x": 0,
+        "y": 0,
+        "w": 1536,
+        "h": 224
+      },
+      "livestock/chicken/hen_buff_poses": {
+        "x": 0,
+        "y": 224,
+        "w": 1536,
+        "h": 224
+      },
+      "livestock/chicken/hen_red_poses": {
+        "x": 0,
+        "y": 448,
+        "w": 1536,
+        "h": 224
+      },
+      "livestock/chicken/standing": {
+        "x": 224,
+        "y": 672,
+        "w": 816,
+        "h": 272
+      },
+      "livestock/barn/pointer_barn_cow": {
+        "x": 1072,
+        "y": 744,
+        "w": 96,
+        "h": 128
+      }
+    }
+  },
+  "common/interior_scenes/atlas_warehouse": {
+    "width": 1503,
+    "height": 1096,
+    "parts": {
+      "common/interior_scenes/bg_warehouse_storage_scroll": {
+        "x": 0,
+        "y": 0,
+        "w": 1024,
+        "h": 1096
+      },
+      "common/interior_scenes/prop_warehouse_storage_chest": {
+        "x": 1183,
+        "y": 0,
+        "w": 320,
+        "h": 244
+      }
+    }
+  },
+  "common/interior_scenes/atlas_well": {
+    "width": 1754,
+    "height": 1359,
+    "parts": {
+      "common/interior_scenes/rooms/scene_well_front": {
+        "x": 0,
+        "y": 0,
+        "w": 752,
+        "h": 1359
+      },
+      "common/interior_scenes/well_crank_poses": {
+        "x": 752,
+        "y": 0,
+        "w": 664,
+        "h": 736
+      },
+      "common/interior_scenes/well_hud_sheet": {
+        "x": 752,
+        "y": 736,
+        "w": 795,
+        "h": 458
+      },
+      "common/interior_scenes/well_hoist_sheet": {
+        "x": 1416,
+        "y": 0,
+        "w": 338,
+        "h": 281
+      }
+    }
+  },
+  "common/interior_scenes/atlas_beehive": {
+    "width": 2037,
+    "height": 763,
+    "parts": {
+      "beehive/hive_honey_states": {
+        "x": 0,
+        "y": 0,
+        "w": 512,
+        "h": 512
+      },
+      "beehive/feed_icons/icon_beehive_feed_sunflower": {
+        "x": 512,
+        "y": 0,
+        "w": 444,
+        "h": 444
+      },
+      "beehive/feed_icons/icon_beehive_feed_flower": {
+        "x": 956,
+        "y": 0,
+        "w": 435,
+        "h": 435
+      },
+      "beehive/feed_icons/icon_beehive_feed_rose": {
+        "x": 1391,
+        "y": 0,
+        "w": 390,
+        "h": 390
+      },
+      "beehive/feed_icons/icon_beehive_feed_tulip": {
+        "x": 1391,
+        "y": 390,
+        "w": 373,
+        "h": 373
+      },
+      "beehive/actor_bee_worker": {
+        "x": 1781,
+        "y": 0,
+        "w": 256,
+        "h": 256
+      }
+    }
+  }
+}

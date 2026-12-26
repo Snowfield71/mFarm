@@ -1,3 +1,4 @@
+import { createFarmBuildingRoomTitle, attachSceneCloseArt, FARM_BUILDING_DIALOG_CLOSE } from "../farm/MainUILandShared";
 /** Extracted from MainUIPanels.ts; preserves the original UI behavior. */
 import {
   Button,
@@ -16,11 +17,12 @@ import {
   tween,
   view,
 } from "cc";
-import { setTextButtonVisual } from "../../utils/UIWidgetFactory";
+import { setTextButtonLabel, setTextButtonVisual } from "../../utils/UIWidgetFactory";
 import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
 import { LandSystem } from "../../../systems/LandSystem";
+import { showCropMaturityDialog } from "../farm/MainUICropSpeedUp";
 import { CraftSystem } from "../../../systems/CraftSystem";
 import {
   getItem,
@@ -29,10 +31,10 @@ import {
   ItemCategory,
   ItemDef,
 } from "../../../config/ItemConfig";
-import { getAllRecipes, getRecipe, RecipeDef } from "../../../config/RecipeConfig";
+import { WORKSHOPS, getRecipe, RecipeDef } from "../../../config/RecipeConfig";
 import { isSeasonAllowed } from "../../../config/SeasonConfig";
 import {
-  drawCatalogStyleProgress,
+  setImageProgress,
   fillRoundRect,
   strokeRoundRect,
 } from "../../utils/UIDraw";
@@ -52,35 +54,306 @@ import {
   TaskCategory,
 } from "../../../config/TaskConfig";
 import { PLAYER_TITLES, PlayerTitleCategory } from "../../../config/TitleConfig";
-import { SEASONS } from "../../../config/SeasonConfig";
+import { SEASONS, getSeasonInfo } from "../../../config/SeasonConfig";
 import { animateRewardsToInventory } from "../shared/MainUIRewardAnimation";
 import { bindCatalogPressFeedback, clearCatalogPanelChrome, createCatalogCloseHitArea, drawCommonPanelBackground, drawRibbonTitle } from "./MainUICatalogPanel";
 
 
 
-export function renderCraftPanel(ui: any) {
-  const panel = ui.panels.craft!;
+type Workshop = typeof WORKSHOPS[number];
+type Job = ReturnType<CraftSystem["getAllActiveCrafts"]>[number];
+
+function goWorkshop(ui: any, page: "room" | "recipes", index = ui.workshopIndex, recipeId?: string) {
+  if (ui.workshopIndex !== index) {
+    ui.craftRecipeScrollOffset = 0;
+    ui.selectedCraftRecipeId = WORKSHOPS[index]?.recipes[0].id;
+  }
+  if (recipeId) ui.selectedCraftRecipeId = recipeId;
+  ui.workshopIndex = index;
+  ui.panels.craft.active = true;
+  ui.workshopPage = page;
+  ui.renderCraftPanel();
+}
+
+function place(parent: Node, name: string, x: number, y: number, width: number, height: number) {
+  const n = new Node(name);
+  n.addComponent(UITransform).setContentSize(width, height);
+  n.setPosition(x, y);
+  parent.addChild(n);
+  return n;
+}
+
+function tapWorkshop(node: Node, action: () => void) {
+  node.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+    event?.stopPropagation?.();
+    action();
+  });
+}
+
+function workshopButton(ui: any, parent: Node, name: string, title: string, x: number, y: number,
+  action: () => void, width = 82) {
+  const hit = place(parent, name, x, y, width, 38);
+  const visual = new Node(name + "Visual");
+  setTextButtonVisual(ui, visual, "amber", title, width, 38, 13);
+  hit.addChild(visual);
+  bindCatalogPressFeedback(hit, visual);
+  tapWorkshop(hit, action);
+  return visual;
+}
+
+function caption(ui: any, parent: Node, text: string, x: number, y: number, w: number, size = 12): Label {
+  const n = ui.makeLabel(text, size, new Color(91, 50, 26), true, x, y, w, size + 7);
+  const label = n.getComponent(Label)!;
+  label.enableWrapText = false;
+  label.overflow = Label.Overflow.SHRINK;
+  parent.addChild(n);
+  return label;
+}
+
+function setLine(label: Label, value: string) {
+  if (label.string !== value) label.string = value;
+}
+
+function seconds(job: Job) {
+  return Math.ceil(job.craftDuration * (100 - job.progress) / 100);
+}
+
+function workshopBody(ui: any, key: string, build: (body: Node) => () => void) {
+  const panel = ui.panels.craft;
+  const old = panel.getChildByName("Body");
+  if (old?.isValid && old.workshopKey === key) {
+    old.emit("workshop-tick");
+    return;
+  }
   const body = ui.clearPanelBody(panel);
+  body.workshopKey = key;
+  clearCatalogPanelChrome(panel);
+  body.getComponent(UITransform).setContentSize(Design.WIDTH, 540);
+  body.setPosition(0, 0);
+  const close = panel.getChildByName("Close");
+  if (close) close.active = false;
+  const refresh = build(body);
+  body.on("workshop-tick", refresh);
+  refresh();
+}
+
+export function confirmWorkshopPurchase(ui: any, index: number, refresh: () => void) {
+  const shop = WORKSHOPS[index];
   const gm = GameManager.getInstance();
   const craft = CraftSystem.getInstance();
+  if (gm.playerLevel < shop.level) return ui.toast("Lv." + shop.level + " 开放" + shop.name);
+  if (craft.ownsWorkshop(index)) return;
+  if (ui.dialogRoot?.active) return;
+  const missing = shop.price - gm.gold;
+  if (missing > 0) return ui.toast("购买" + shop.name + "还差 " + missing + " 金币");
+  ui.showDialog("购买" + shop.name, "花费 " + shop.price + " 金币扩建地块并永久开放？\n购买后剩余 " + (gm.gold - shop.price) + " 金币", [
+    { text: "取消", skin: "neutral", cb: () => {} },
+    { text: "确认购买", skin: "confirm", cb: () => {
+      if (craft.ownsWorkshop(index)) return;
+      if (!craft.buyWorkshop(index)) return ui.toast("暂时无法购买，请检查等级和金币");
+      refresh();
+      ui.toast(shop.name + "已开放");
+    } },
+  ]);
+}
+
+export function drawWorkshopHub(ui: any, body: Node) {
+  const craft = CraftSystem.getInstance();
+  const gm = GameManager.getInstance();
+  // Occupy the first seven pasture grid coordinates in recipe order.
+  const pads: Array<() => void> = [];
+  let padSeason = "";
+  body.on("workshop-season", (suffix: string) => {
+    if (suffix === padSeason) return;
+    padSeason = suffix;
+    for (const paint of pads) paint();
+  });
+  const markers = WORKSHOPS.map((shop,index) => {
+    const { x, y } = ui.getPasturePosition(index);
+    const site = place(body, "Workshop_" + index, x, y, 82, 84);
+    const pad = place(site, "Pad", 0, 0, 96, 96);
+    const building = place(site, "Building", 0, 9, 72, 72);
+    ui.applyUiIcon("workshop" + index, building);
+    let expanded: boolean | undefined;
+    const paintPad = () => {
+      if (padSeason) ui.applyUiIcon((expanded ? "workshopPad" : "workshopPlot") + padSeason, pad);
+    };
+    pads.push(paintPad);
+    const plan = caption(ui, site, shop.name, 0, -9, 78, 12);
+    const plate = place(site, "Nameplate", 0, -27, 70, 18);
+    const title = caption(ui, plate, shop.name, 0, 0, 68, 12);
+    const edge = title.node.addComponent(LabelOutline);
+    edge.width = 2;
+    edge.color = new Color(255,248,223);
+    const bubbleX = x < 0 ? -19 : 19;
+    const badge = place(site, "Badge", bubbleX, 23, 40, 40);
+    const lock = place(badge, "Locked", 0, 0, 22, 22);
+    ui.applyUiIcon("chickenSlotLock", lock);
+    const timer = caption(ui, badge, "00:00", 0, 0, 48, 12);
+    const bar = place(site, "Progress", bubbleX, 10, 46, 7);
+    let state = -1, percent = -1;
+    let icon: Node | undefined, lastRecipe = "";
+    let claim: number | undefined;
+    tapWorkshop(site, () => {
+      if (ui.worldSwitching || ui.panels.craft.closing) return;
+      if (!craft.ownsWorkshop(index) || gm.playerLevel < shop.level)
+        return confirmWorkshopPurchase(ui, index, refresh);
+      goWorkshop(ui, "room", index);
+    });
+    const collect = place(badge, "Collect", 0, 0, 40, 40);
+    tapWorkshop(collect, () => {
+      if (claim === undefined || ui.worldSwitching) return;
+      if (!craft.collect(claim)) ui.toast("请检查背包空间");
+      refresh();
+    });
+    return (jobs: Job[], next: number) => {
+      const ready = jobs.find(j => j.progress >= 100);
+      const job = ready || jobs[0];
+      claim = ready?.craftId;
+      if (state !== next) {
+        state = next;
+        if (expanded !== (state < 3)) {
+          expanded = state < 3;
+          building.active = expanded;
+          plan.node.active = !expanded;
+          paintPad();
+        }
+        setLine(title, state === 3 ? "Lv." + shop.level + " 开放" :
+          state === 4 ? "购买 " + shop.price + "金" : shop.name);
+        badge.active = state !== 2 && state !== 4;
+        collect.active = state === 0;
+        lock.active = state === 3;
+        badge.setPosition(state === 3 ? 0 : bubbleX, state === 3 ? 16 : 23);
+        bar.active = timer.node.active = state === 1;
+        if (badge.active) {
+          const w = state === 1 ? 48 : 32, h = state === 1 ? 21 : 32;
+          fillRoundRect(badge,w,h,h/2,state === 0 ? new Color(255,228,130) : new Color(255,251,229));
+          strokeRoundRect(badge,w,h,h/2,new Color(179,112,45),1);
+        }
+      }
+      const recipe = ready?.recipeId || "";
+      if (recipe !== lastRecipe) {
+        lastRecipe = recipe;
+        icon?.destroy();
+        icon = recipe ? ui.createItemIcon(getRecipe(recipe)!.product.itemId, 25, true) : undefined;
+        if (icon) collect.addChild(icon);
+      }
+      if (state === 1) {
+        const left = Math.max(0, seconds(job));
+        setLine(timer, (left < 600 ? "0" : "") + Math.floor(left/60) + ":" + ("0" + left%60).slice(-2));
+        if (percent !== Math.floor(job.progress)) {
+          percent = Math.floor(job.progress);
+          setImageProgress(bar,46,7,percent/100,"green","WorkshopFill");
+        }
+      }
+    };
+  });
+  function refresh() {
+    WORKSHOPS.forEach((shop, index) => {
+      const jobs = craft.jobs(shop.index);
+      const state = jobs.some(j => j.progress >= 100) ? 0 : jobs.length ? 1 : gm.playerLevel < shop.level ? 3 : craft.ownsWorkshop(index) ? 2 : 4;
+      markers[index](jobs, state);
+    });
+  }
+  return refresh;
+}
+
+
+function drawWorkshopRoom(ui: any, body: Node, shop: Workshop) {
+  // Keep the same source grid as the pasture interiors; fit inside a 540px panel.
+  const room = place(body, "WorkshopRoom", 0, 0, 336, 602);
+  room.setScale(.89, .89, 1);
+  ui.applyUiIcon("workshopRoom" + shop.index, room);
+  room.addChild(createFarmBuildingRoomTitle(ui, "WorkshopTitle", shop.name));
+  const close = place(room, "WorkshopBack", FARM_BUILDING_DIALOG_CLOSE.x, FARM_BUILDING_DIALOG_CLOSE.y, 40, 40);
+  attachSceneCloseArt(close);
+  tapWorkshop(close, () => ui.closePanelWithAnimation(ui.panels.craft));
+  const craft = CraftSystem.getInstance();
   const inv = InventorySystem.getInstance();
-  const allRecipes = getAllRecipes();
+  const recipe = shop.recipes.find(r => r.id === ui.selectedCraftRecipeId && r.requiredLevel <= GameManager.getInstance().playerLevel) || shop.recipes[0];
+  ui.selectedCraftRecipeId = recipe.id;
+  const choose = () => goWorkshop(ui, "recipes");
+  const start = () => startCraft(ui, recipe.id);
+  tapWorkshop(place(room, "IngredientBin", -112, -26, 82, 148), choose);
+  tapWorkshop(place(room, "Machine", 0, -6, 120, 205), start);
+  const shelfX = [106,110,108,106,104,106,104][shop.index];
+  const shelf = place(room, "OutputShelf", shelfX, -10, 74, 92);
+  const ready = () => craft.jobs(shop.index).find(job => job.progress >= 100);
+  function collect() {
+    const job = ready();
+    if (job) craft.collect(job.craftId);
+    else ui.toast("加工完成后在这里领取");
+  }
+  tapWorkshop(shelf, collect);
+  const output = place(shelf, "Output", 0, -4, 52, 52);
+  const status = caption(ui, room, "", 0, -178, 284, 13);
+  const details = caption(ui, room, "", 0, -202, 286, 12);
+  const product = recipe.product;
+  caption(ui, room, ui.itemName(product.itemId) + " ×" + product.count + "    " + recipe.cost + "金    " + recipe.craftTime + "秒", 0, -226, 280);
+  workshopButton(ui, room, "Recipes", "选配方", -92, -254, choose);
+  workshopButton(ui, room, "Produce", shop.verb, 0, -254, start);
+  let current: Job | undefined;
+  const action = workshopButton(ui, room, "CollectOrSpeed", "收取", 92, -254, () => {
+    if (ready() || !current) collect();
+    else speedDialog(ui, current);
+  });
+  const motion = place(room, "Processing", 0, -126, 175, 12);
+  let lastId = -1;
+  let lastPercent = -1;
+  return () => {
+    const jobs = craft.jobs(shop.index);
+    const finished = jobs.find(j => j.progress >= 100);
+    const running = jobs.find(j => j.progress < 100);
+    current = finished || running;
+    const id = current?.craftId ?? -1;
+    if (id !== lastId || output.active !== !!finished) {
+      output.active = !!finished;
+      for (const child of [...output.children]) { child.removeFromParent(); child.destroy(); }
+      if (finished) {
+        const icon = ui.createItemIcon(getRecipe(finished.recipeId)!.product.itemId, 50, true);
+        output.addChild(icon);
+        tween(icon).bindNodeState(true).to(.22, {scale: new Vec3(1.12,1.12,1)}).to(.18,{scale: Vec3.ONE}).start();
+      }
+      lastId = id;
+    }
+    motion.active = !!running;
+    const percent = Math.floor(running?.progress || 0);
+    if (running && lastPercent !== percent) {
+      lastPercent = percent;
+      setImageProgress(motion, 175, 12, percent / 100, "gold", "WorkshopFill");
+    }
+    setTextButtonLabel(action, finished ? "领取" : running ? "加速" : "收取");
+    const state = current ? ui.itemName(getRecipe(current.recipeId)!.product.itemId) +
+      (finished ? " 可领取" : " 还需" + seconds(current) + "秒") : "点击原料选配方";
+    setLine(status, state + "    " + jobs.length + "/" + craft.getMaxCraftTables(shop.index));
+    setLine(details, recipe.materials.map(m => ui.itemName(m.itemId) + " " + inv.getItemCount(m.itemId) + "/" + m.count).join("  "));
+  };
+}
+
+const craftViews = new WeakMap<Node, {
+  recipeKey?: string;
+  queueKey?: string;
+  updateLevel: (next: number) => void;
+  station: number;
+  tables: number;
+  select: (id: string) => void;
+}>();
+
+export function renderCraftPanel(ui: any) {
+  const panel = ui.panels.craft!;
+  const gm = GameManager.getInstance();
+  const craft = CraftSystem.getInstance();
+  const shop = WORKSHOPS[ui.workshopIndex || 0];
+  if (ui.workshopPage === "room") return workshopBody(ui, "room" + shop.index, body => drawWorkshopRoom(ui, body, shop));
+  if (ui.workshopPage !== "recipes" && ui.workshopPage !== "guide")
+    return;
+  const allRecipes = shop.recipes;
   const unlockedRecipeIds = new Set<string>(gm.unlockedRecipes || []);
   const unlockedRecipes = allRecipes.filter(
     (recipe) =>
       recipe.requiredLevel <= gm.playerLevel &&
       unlockedRecipeIds.has(recipe.id),
   );
-
-  clearCatalogPanelChrome(panel);
-  body.getComponent(UITransform)!.setContentSize(Design.WIDTH, 540);
-  body.setPosition(0, 0);
-  const defaultClose = panel.getChildByName("Close");
-  if (defaultClose) defaultClose.active = false;
-
-  drawCommonPanelBackground(ui, body);
-  drawRibbonTitle(ui, body, "\u5408\u6210\u5de5\u574a");
-  createCatalogCloseHitArea(ui, panel, body);
 
   if (
     !ui.selectedCraftRecipeId ||
@@ -91,11 +364,31 @@ export function renderCraftPanel(ui: any) {
   const selected = unlockedRecipes.find(
     (recipe) => recipe.id === ui.selectedCraftRecipeId,
   );
+  const existing = panel.getChildByName("Body");
+  const cached = existing && craftViews.get(existing);
+  if (selected && cached && existing.isValid &&
+      cached.station === shop.index && cached.tables === craft.getMaxCraftTables(ui.workshopIndex || 0)) {
+    cached.updateLevel(gm.playerLevel);
+    cached.select(selected.id);
+    refreshCraftPanelDynamicSections(ui);
+    return;
+  }
+  const body = ui.clearPanelBody(panel);
+  clearCatalogPanelChrome(panel);
+  body.getComponent(UITransform)!.setContentSize(Design.WIDTH, 540);
+  body.setPosition(0, 0);
+  const defaultClose = panel.getChildByName("Close");
+  if (defaultClose) defaultClose.active = false;
+
+  drawCommonPanelBackground(ui, body);
+  drawRibbonTitle(ui, body, shop.name);
+  if (ui.workshopPage !== "guide") workshopButton(ui, body, "ToRoom", "返回", -126, 202, () => goWorkshop(ui, "room"), 64);
+  createCatalogCloseHitArea(ui, panel, body);
+
   if (!selected) return;
 
-  drawCraftRecipeSection(ui, body, selected, inv);
-  drawCraftProgressSection(ui, body, craft.getAllActiveCrafts());
   drawCraftOperationsSection(ui, body, allRecipes, selected, gm.playerLevel);
+  refreshCraftPanelDynamicSections(ui);
 }
 
 
@@ -103,28 +396,35 @@ export function refreshCraftPanelDynamicSections(ui: any) {
   const body = ui.panels.craft?.getChildByName("Body");
   if (!body) return;
 
-  const removable = body.children.filter(
-    (child) =>
-      child.name === "CraftRecipeSection" ||
-      child.name === "CraftRecipeSectionBottomShadow" ||
-      child.name === "CraftingEmpty" ||
-      child.name === "CraftingEmptyBottomShadow" ||
-      child.name.startsWith("Crafting_"),
-  );
-  removable.forEach((child) => {
-    child.removeFromParent();
-    child.destroy();
-  });
-
-  const recipe = getRecipe(ui.selectedCraftRecipeId);
-  if (recipe) {
-    drawCraftRecipeSection(ui, body, recipe, InventorySystem.getInstance());
+  if (ui.workshopPage === "room") {
+    body.emit("workshop-tick");
+    return;
   }
-  drawCraftProgressSection(
-    ui,
-    body,
-    CraftSystem.getInstance().getAllActiveCrafts(),
-  );
+  const cache = craftViews.get(body);
+  const recipe = getRecipe(ui.selectedCraftRecipeId);
+  const inv = InventorySystem.getInstance();
+  const active = CraftSystem.getInstance().jobs(ui.workshopIndex || 0);
+  const recipeKey = [recipe?.id, getSeasonInfo().season, active.length > 0,
+    ...(recipe?.materials || []).map(m => inv.getItemCount(m.itemId) >= m.count)].join(":");
+  const queueKey = active.map(p => p.craftId).join(",");
+  const recipeChanged = cache?.recipeKey !== recipeKey;
+  const queueChanged = cache?.queueKey !== queueKey;
+  if (recipeChanged || queueChanged) {
+    for (const child of [...body.children]) {
+      const remove = (recipeChanged && child.name.startsWith("CraftRecipeSection")) ||
+        (queueChanged && (child.name.startsWith("CraftingEmpty") || child.name.startsWith("Crafting_")));
+      if (!remove) continue;
+      child.removeFromParent();
+      child.destroy();
+    }
+    if (recipeChanged && recipe) drawCraftRecipeSection(ui, body, recipe, inv);
+    if (queueChanged) drawCraftProgressSection(ui, body, active);
+    if (cache) {
+      cache.recipeKey = recipeKey;
+      cache.queueKey = queueKey;
+    }
+  }
+  if (active.length) ui.updateCraftProgressViews();
 }
 
 
@@ -224,6 +524,12 @@ export function drawCraftRecipeSection(
     102,
     120,
   );
+  const badge = new Node("CraftSeason");
+  badge.setPosition(105, 60);
+  badge.addComponent(UITransform).setContentSize(30, 30);
+  const season = getSeasonInfo().season;
+  ui.applyUiIcon(`nav${season[0].toUpperCase()}${season.slice(1)}`, badge);
+  section.addChild(badge);
   const materialCount = recipe.materials.length;
   const materialGap = materialCount >= 3 ? 44 : 54;
   const materialCenterX =
@@ -276,7 +582,7 @@ export function drawCraftRecipeSection(
   arrow.addComponent(UITransform).setContentSize(58, 58);
   drawAnimatedCraftArrow(
     arrow,
-    CraftSystem.getInstance().getActiveCraftCount() > 0,
+    CraftSystem.getInstance().jobs(ui.workshopIndex || 0).length > 0,
   );
   section.addChild(arrow);
   if (startArrowX !== targetArrowX) {
@@ -424,7 +730,7 @@ export function drawCraftProgressSection(
   if (!process || !recipe) {
     section.addChild(
       ui.makeLabel(
-        "\u5f53\u524d\u6ca1\u6709\u8fdb\u884c\u4e2d\u7684\u5408\u6210",
+        "当前没有加工任务",
         14,
         new Color(112, 88, 68),
         true,
@@ -439,58 +745,23 @@ export function drawCraftProgressSection(
   }
 
   const progress = Math.max(0, Math.min(100, process.progress));
-  const barW = 190;
+  const barW = 164;
   const bar = new Node("CraftProgressBg");
-  bar.setPosition(-22, 7);
+  bar.setPosition(-45, 7);
   (bar as any).craftProgressWidth = barW;
   (bar as any).craftProgressPercent = Math.floor(progress);
-  drawCatalogStyleProgress(
-    bar,
-    barW,
-    progress / 100,
-    new Color(220, 190, 153, 245),
-    new Color(148, 210, 112, 245),
-    "CraftProgressFill",
-    "CraftProgressKnob",
-    false,
-  );
-  for (let tick = 1; tick < 5; tick++) {
-    const marker = new Node(`CraftProgressTick_${tick}`);
-    marker.setPosition(-barW / 2 + (barW * tick) / 5, 0);
-    const markerGraphics = marker.addComponent(Graphics);
-    markerGraphics.strokeColor = new Color(255, 250, 218, 155);
-    markerGraphics.lineWidth = 1;
-    markerGraphics.moveTo(0, -4);
-    markerGraphics.lineTo(0, 4);
-    markerGraphics.stroke();
-    bar.addChild(marker);
-  }
-  const shine = new Node("CraftProgressShine");
-  shine.setPosition(-barW / 2 + 7, 0);
-  const shineGraphics = shine.addComponent(Graphics);
-  shineGraphics.fillColor = new Color(255, 255, 232, 175);
-  shineGraphics.ellipse(0, 0, 8, 3);
-  shineGraphics.fill();
-  bar.addChild(shine);
-  tween(shine)
-    .repeatForever(
-      tween()
-        .to(1.35, { position: new Vec3(barW / 2 - 7, 0, 0) }, { easing: "sineInOut" })
-        .delay(.3)
-        .set({ position: new Vec3(-barW / 2 + 7, 0, 0) }),
-    )
-    .start();
+  setImageProgress(bar, barW, 12, progress / 100, "gold", "CraftProgressFill");
   section.addChild(bar);
 
   const progressText = ui.makeLabel(
     `${Math.floor(progress)}%`,
-    11,
-    new Color(55, 30, 20),
+    12,
+    new Color(106, 63, 30),
     true,
-    -22,
+    61,
     7,
-    barW,
-    16,
+    40,
+    18,
   );
   progressText.name = "CraftProgressText";
   section.addChild(progressText);
@@ -508,50 +779,18 @@ export function drawCraftProgressSection(
   );
   drawCraftChefIcon(ui, section, 112, -2);
 
-  const inventory = InventorySystem.getInstance();
-  const speedTicketCount = inventory.getItemCount("speedTicket");
-  if (speedTicketCount > 0) {
-    const speedButton = new Node("CraftSpeedTicketButton");
-    speedButton.addComponent(UITransform).setContentSize(92, 24);
-    speedButton.setPosition(42, -24);
-    fillRoundRect(speedButton, 90, 22, 8, new Color(247, 222, 166, 250));
-    strokeRoundRect(speedButton, 90, 22, 8, new Color(153, 101, 58, 220), 1.4);
-    const ticketIcon = ui.createItemIcon("speedTicket", 20, true);
-    ticketIcon.setPosition(-32, 0);
-    speedButton.addChild(ticketIcon);
-    const ticketLabel = ui.makeLabel(
-      `加速30秒 x${speedTicketCount}`,
-      9,
-      new Color(82, 45, 28),
-      true,
-      10,
-      0,
-      66,
-      16,
-    );
-    ticketLabel.name = "CraftSpeedTicketCount";
-    speedButton.addChild(ticketLabel);
-    bindCatalogPressFeedback(speedButton);
-    speedButton
-      .addComponent(Button)
-      .node.on(Node.EventType.TOUCH_END, (event: any) => {
-        event?.stopPropagation?.();
-        if (!CraftSystem.getInstance().useSpeedTicket(process.craftId)) {
-          ui.toast("当前无法使用合成加速券");
-          return;
-        }
-        ui.toast("制作时间减少30秒");
-        if (!speedButton.isValid) return;
-        const remaining =
-          InventorySystem.getInstance().getItemCount("speedTicket");
-        if (remaining <= 0) {
-          speedButton.active = false;
-        } else {
-          ticketLabel.getComponent(Label)!.string = `加速30秒 x${remaining}`;
-        }
-      });
-    section.addChild(speedButton);
-  }
+  const finishButton = new Node("CraftFinishButton");
+  finishButton.addComponent(UITransform).setContentSize(88, 32);
+  finishButton.setPosition(36, -23);
+  const visual = new Node("CraftFinishVisual");
+  setTextButtonVisual(ui, visual, "amber", process.progress >= 100 ? "领取" : "一键完成", 88, 30, 12);
+  finishButton.addChild(visual);
+  bindCatalogPressFeedback(finishButton, visual);
+  finishButton.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+    event?.stopPropagation?.();
+    speedDialog(ui, process);
+  });
+  section.addChild(finishButton);
 
   if (active.length > 1) {
     section.addChild(
@@ -617,17 +856,11 @@ export function drawCraftOperationsSection(
   content.setPosition(0, -maxScrollOffset / 2 + restoredScrollOffset);
   viewport.addChild(content);
 
-  recipes.forEach((recipe, index) => {
+  const cells = new Map<number, Node>();
+  let selectedId = selected.id;
+  function paint(cell: Node, recipe: RecipeDef) {
     const unlocked = recipe.requiredLevel <= playerLevel;
-    const col = index % cols;
-    const row = Math.floor(index / cols);
-    const cell = new Node(`CraftRecipe_${recipe.id}`);
-    cell.addComponent(UITransform).setContentSize(cellW, cellH);
-    cell.setPosition(
-      -56 + col * (cellW + gapX),
-      contentH / 2 - cellH / 2 - row * (cellH + gapY),
-    );
-    const isSelected = recipe.id === selected.id;
+    const isSelected = recipe.id === selectedId;
     fillRoundRect(
       cell,
       cellW,
@@ -645,14 +878,35 @@ export function drawCraftOperationsSection(
       isSelected ? new Color(173, 118, 55, 255) : new Color(207, 170, 115, 150),
       isSelected ? 2.4 : 1,
     );
+  }
+  const levelUpdates = new Map<number, (available: boolean) => void>();
+  function updateLevel(next: number) {
+    if (playerLevel === next) return;
+    const previous = playerLevel;
+    playerLevel = next;
+    levelUpdates.forEach((update, index) => {
+      const threshold = recipes[index].requiredLevel;
+      if ((threshold <= previous) !== (threshold <= next)) update(threshold <= next);
+    });
+  }
+  function addCell(index: number) {
+    const recipe = recipes[index];
+    const unlocked = recipe.requiredLevel <= playerLevel;
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    const cell = new Node(`CraftRecipe_${recipe.id}`);
+    cell.addComponent(UITransform).setContentSize(cellW, cellH);
+    cell.setPosition(
+      -56 + col * (cellW + gapX),
+      contentH / 2 - cellH / 2 - row * (cellH + gapY),
+    );
+    paint(cell, recipe);
     const iconHost = new Node("CraftRecipeIconHost");
     iconHost.addComponent(UITransform).setContentSize(34, 34);
     iconHost.setPosition(0, 8);
-    (iconHost as any).__itemId = recipe.product.itemId;
-    (iconHost as any).__hydrated = false;
+    iconHost.addChild(ui.createItemIcon(recipe.product.itemId, 34, true));
     cell.addChild(iconHost);
-    cell.addChild(
-      ui.makeLabel(
+    const recipeName: Node = ui.makeLabel(
         unlocked
           ? ui.itemName(recipe.product.itemId)
           : `Lv.${recipe.requiredLevel}`,
@@ -663,24 +917,43 @@ export function drawCraftOperationsSection(
         -22,
         48,
         14,
-      ),
-    );
-    if (!unlocked) cell.addComponent(UIOpacity).opacity = 145;
+      );
+    cell.addChild(recipeName);
+    const caption = recipeName.getComponent(Label)!;
+    const opacity = cell.addComponent(UIOpacity);
+    opacity.opacity = unlocked ? 255 : 145;
+    levelUpdates.set(index, available => {
+      paint(cell, recipe);
+      opacity.opacity = available ? 255 : 145;
+      caption.string = available ? ui.itemName(recipe.product.itemId) : `Lv.${recipe.requiredLevel}`;
+      caption.color = available ? new Color(65, 36, 22) : new Color(115, 105, 92);
+    });
     bindCatalogPressFeedback(cell);
     cell
       .addComponent(Button)
       .node.on(Node.EventType.TOUCH_END, (event: any) => {
         event?.stopPropagation?.();
-        if (!unlocked) {
+        if (recipe.requiredLevel > playerLevel) {
           ui.toast(`Lv.${recipe.requiredLevel} \u89e3\u9501`);
           return;
         }
         ui.craftRecipeScrollOffset = scrollView.getScrollOffset().y;
+        if (recipe.id === selectedId) return;
         ui.selectedCraftRecipeId = recipe.id;
-        ui.renderCraftPanel();
+        select(recipe.id);
+        refreshCraftPanelDynamicSections(ui);
       });
+    cells.set(index, cell);
     content.addChild(cell);
-  });
+  }
+  function select(id: string) {
+    if (id === selectedId) return;
+    const previous = selectedId;
+    selectedId = id;
+    cells.forEach((cell, index) => {
+      if (recipes[index].id === previous || recipes[index].id === id) paint(cell, recipes[index]);
+    });
+  }
 
   const scrollView = viewport.addComponent(ScrollView);
   scrollView.horizontal = false;
@@ -688,27 +961,19 @@ export function drawCraftOperationsSection(
   scrollView.inertia = true;
   (scrollView as any).elastic = false;
   scrollView.content = content;
-  const hydrateVisibleRecipeIcons = () => {
-    if (!content.isValid) return;
-    const offset = Math.max(0, scrollView.getScrollOffset().y);
-    const firstRow = Math.max(0, Math.floor(offset / (cellH + gapY)) - 1);
-    const lastRow = Math.min(
-      rows - 1,
-      Math.ceil((offset + 112) / (cellH + gapY)) + 1,
-    );
-    const firstIndex = firstRow * cols;
-    const lastIndex = Math.min(recipes.length - 1, (lastRow + 1) * cols - 1);
-    for (let index = firstIndex; index <= lastIndex; index++) {
-      const cell = content.children[index];
-      const host = cell?.getChildByName("CraftRecipeIconHost");
-      if (!host?.isValid || (host as any).__hydrated) continue;
-      (host as any).__hydrated = true;
-      host.addChild(ui.createItemIcon((host as any).__itemId, 34, true));
+  // The content keeps the full scroll range. Build only visible rows + one buffer.
+  const ensureRows = (offset: number) => {
+    const pitch = cellH + gapY;
+    const first = Math.max(0, Math.floor(offset / pitch) - 1) * cols;
+    const end = Math.min(recipes.length, (Math.ceil((offset + 112) / pitch) + 1) * cols);
+    for (let index = first; index < end; index++) {
+      if (!cells.has(index)) addCell(index);
     }
   };
+  ensureRows(restoredScrollOffset);
   const rememberScroll = () => {
     ui.craftRecipeScrollOffset = scrollView.getScrollOffset().y;
-    hydrateVisibleRecipeIcons();
+    ensureRows(Math.max(0, scrollView.getScrollOffset().y));
   };
   scrollView.node.on(ScrollView.EventType.SCROLLING, rememberScroll);
   scrollView.node.on(ScrollView.EventType.SCROLL_ENDED, rememberScroll);
@@ -719,11 +984,11 @@ export function drawCraftOperationsSection(
       new Vec2(0, Math.max(0, Math.min(ui.craftRecipeScrollOffset || 0, max))),
       0,
     );
-    hydrateVisibleRecipeIcons();
+    ensureRows(Math.max(0, scrollView.getScrollOffset().y));
   }, 0);
 
   const startButton = createCraftActionButton(ui, 96, -4, () =>
-    ui.startCraft(selected.id),
+    ui.startCraft(selectedId),
   );
   section.addChild(startButton);
 
@@ -731,43 +996,26 @@ export function drawCraftOperationsSection(
   const tableButton = new Node("CraftTableUpgradeButton");
   tableButton.addComponent(UITransform).setContentSize(104, 24);
   tableButton.setPosition(96, 38);
-  const atMax = craft.getMaxCraftTables() >= GameValues.MAX_CRAFT_TABLES;
-  fillRoundRect(
-    tableButton,
-    104,
-    22,
-    8,
-    atMax ? new Color(224, 211, 187, 235) : new Color(247, 222, 166, 245),
-  );
-  strokeRoundRect(tableButton, 104, 22, 8, new Color(153, 101, 58, 210), 1.4);
-  tableButton.addChild(
-    ui.makeLabel(
-      atMax
-        ? `制作队列 ${craft.getMaxCraftTables()}/${GameValues.MAX_CRAFT_TABLES}`
-        : `制作队列 ${craft.getMaxCraftTables()}/${GameValues.MAX_CRAFT_TABLES}  +${craft.getCraftTableUpgradeCost()}金`,
-      10,
-      new Color(82, 45, 28),
-      true,
-      0,
-      0,
-      100,
-      18,
-    ),
-  );
+  const atMax = craft.getMaxCraftTables(ui.workshopIndex || 0) >= GameValues.MAX_CRAFT_TABLES;
+  const tableVisual = new Node("UpgradeVisual");
+  setTextButtonVisual(ui, tableVisual, atMax ? "neutral" : "amber",
+    atMax ? "工位已满级" : "扩建 " + craft.getCraftTableUpgradeCost(ui.workshopIndex || 0) + "金", 104, 30, 11);
+  tableButton.addChild(tableVisual);
   if (!atMax) {
     bindCatalogPressFeedback(tableButton);
     tableButton
       .addComponent(Button)
       .node.on(Node.EventType.TOUCH_END, (event: any) => {
         event?.stopPropagation?.();
-        if (!craft.upgradeMaxTables()) {
+        if (!craft.upgradeMaxTables(ui.workshopIndex || 0)) {
           ui.toast("金币不足");
           return;
         }
-        ui.toast(`制作队列扩充至 ${craft.getMaxCraftTables()} 个`);
+        ui.toast(`制作队列扩充至 ${craft.getMaxCraftTables(ui.workshopIndex || 0)} 个`);
       });
   }
   section.addChild(tableButton);
+  craftViews.set(body, { updateLevel, station: ui.workshopIndex || 0, tables: craft.getMaxCraftTables(ui.workshopIndex || 0), select });
 }
 
 
@@ -783,7 +1031,7 @@ export function createCraftActionButton(
   button.addComponent(UITransform).setContentSize(buttonW, buttonH);
   button.setPosition(x, y);
   const visual = new Node("CraftActionVisual");
-  setTextButtonVisual(ui, visual, "rose", "合成", 89, 44, 17);
+  setTextButtonVisual(ui, visual, "rose", WORKSHOPS[ui.workshopIndex || 0].verb, 89, 44, 17);
   button.addChild(visual);
   bindCatalogPressFeedback(button, visual);
   button
@@ -798,17 +1046,55 @@ export function createCraftActionButton(
 
 export function startCraft(ui: any, recipeId: string) {
   const craft = CraftSystem.getInstance();
-  const id = craft.startCraft(recipeId);
+  const id = craft.startCraft(recipeId, ui.workshopPage !== "guide");
   if (id < 0) {
     const messages: Record<string, string> = {
       recipe: "配方不存在",
       level: "等级不足",
       materials: "材料不足",
       gold: "金币不足",
+      ownership: "请先购买对应工坊",
       capacity: "制作队列已占满",
     };
-    ui.toast(messages[craft.getLastStartError()] || "无法开始合成");
+    ui.toast(messages[craft.getLastStartError()] || "无法开始加工");
     return;
   }
-  ui.toast("开始合成");
+  if (ui.workshopPage === "recipes") goWorkshop(ui, "room");
+  ui.toast("开始" + WORKSHOPS[ui.workshopIndex || 0].verb);
+}
+
+function speedDialog(ui: any, process: Job) {
+    const recipe = getRecipe(process.recipeId)!;
+    if (ui.dialogRoot.getChildByName("CropMaturityDialog") ||
+        ui.dialogRoot.getChildByName("DialogOverlay")) return;
+    const craft = CraftSystem.getInstance();
+    const current = () => craft.getAllActiveCrafts().find(p => p.craftId === process.craftId);
+    if (!current()) return;
+    if (process.progress >= 100) {
+      craft.collect(process.craftId);
+      return;
+    }
+    const ticketOnly = process.recipeId === "R001" && !!GameManager.getInstance().guideStep?.waiting;
+    if (ticketOnly && !InventorySystem.getInstance().hasItems("speedTicket", 1)) return;
+    showCropMaturityDialog(ui, {
+      title: "一键完成",
+      ticketOnly,
+      progressLabel: ui.recipeName(recipe),
+      progress: () => current()?.progress ?? 100,
+      isFinished: () => !current() || process.progress >= 100,
+      progressTone: "gold",
+      prompt: `钻石立即完成，合成加速券减少${GameValues.SPEEDUP_DURATION}秒`,
+      diamondAction: "立即完成",
+      ticketId: "speedTicket",
+      ticketAction: `减${GameValues.SPEEDUP_DURATION}秒`,
+      ticketMissingText: "合成加速券不足，可到集市工具区购买",
+      useTicket: () => craft.useSpeedTicket(process.craftId),
+      complete: () => craft.speedUpCraft(process.craftId),
+      finishedText: "该制作已完成",
+      successText: "制作完成",
+      refresh: () => {
+        // Completion already refreshes the queue through craftCompleted.
+        if (current()) ui.updateCraftProgressViews();
+      },
+    });
 }

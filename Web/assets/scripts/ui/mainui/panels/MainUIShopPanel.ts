@@ -29,7 +29,8 @@ import {
   ItemCategory,
   ItemDef,
 } from "../../../config/ItemConfig";
-import { getAllRecipes, getRecipe, RecipeDef } from "../../../config/RecipeConfig";
+import { confirmWorkshopPurchase } from "./MainUICraftPanel";
+import { WORKSHOPS, getAllRecipes, getRecipe, RecipeDef } from "../../../config/RecipeConfig";
 import { isSeasonAllowed } from "../../../config/SeasonConfig";
 import {
   drawCatalogStyleProgress,
@@ -156,6 +157,9 @@ export function renderTitlePanel(ui: any) {
   frame.addChild(viewport);
   const rowH = 70;
   const gap = 8;
+  const focus = visibleTitles.findIndex(t => t.id === ui.focusTitleId);
+  ui.focusTitleId = undefined;
+  if (focus >= 0) ui.titleDialogScrollOffsets[category] = focus * (rowH + gap);
   const topPadding = 4;
   const bottomPadding = 4;
   const contentH = Math.max(
@@ -225,11 +229,14 @@ export function renderTitlePanel(ui: any) {
       15,
     );
     bonus.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
-    bonus.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
+    const bonusLabel = bonus.getComponent(Label)!;
+    bonusLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+    bonusLabel.overflow = Label.Overflow.SHRINK;
+    bonusLabel.enableWrapText = false;
     row.addChild(bonus);
     const status = new Node("TitleStatusVisual");
     status.setPosition(90, 0);
-    setTextButtonVisual(ui, status, unlocked ? "confirm" : "neutral", unlocked ? "已解锁" : "未解锁", 68, 33, 13);
+    setTextButtonVisual(ui, status, unlocked ? "confirm" : "neutral", titleStatus(row), 68, 33, 13);
     row.addChild(status);
     row.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
       event?.stopPropagation?.();
@@ -237,6 +244,7 @@ export function renderTitlePanel(ui: any) {
         ui.toast(title.condition);
         return;
       }
+      if (gm.claimPlayerTitle(title.id)) ui.toast(`已领取「${title.fullName}」，可点击佩戴`);
       ui.titleDialogSelectedId = title.id;
       refreshTitleItemVisuals(ui, content);
     });
@@ -296,7 +304,7 @@ export function renderTitlePanel(ui: any) {
       ui.toast("请选择已解锁称号");
       return;
     }
-    ui.toast("称号佩戴成功");
+    ui.toast("已佩戴，额外收益满 1 结算");
     ui.closePanelWithAnimation(panel);
   });
   makeImageAction("UnequipTitle", "amber", "卸下", 52, () => {
@@ -306,6 +314,14 @@ export function renderTitlePanel(ui: any) {
   });
 }
 
+
+function titleStatus(row: Node) {
+  const gm = GameManager.getInstance();
+  const id = (row as any).__titleId;
+  if (!(row as any).__titleUnlocked) return "未解锁";
+  if (gm.equippedTitleId === id) return "已佩戴";
+  return gm.claimedTitleIds.indexOf(id) >= 0 ? "已领取" : "领取";
+}
 
 export function updateTitleItemVisual(ui: any, row: Node, selected: boolean) {
   const unlocked = !!(row as any).__titleUnlocked;
@@ -332,7 +348,7 @@ export function updateTitleItemVisual(ui: any, row: Node, selected: boolean) {
   );
   const status = row.getChildByName("TitleStatusVisual");
   if (status) {
-    setTextButtonVisual(ui, status, unlocked ? "confirm" : "neutral", unlocked ? "已解锁" : "未解锁", 68, 33, 13);
+    setTextButtonVisual(ui, status, unlocked ? "confirm" : "neutral", titleStatus(row), 68, 33, 13);
   }
 }
 
@@ -511,7 +527,9 @@ export function drawMarketplaceTabs(ui: any, body: Node) {
 }
 
 
-export function getMarketplaceItems(category: string) {
+type MarketItem = ItemDef & { workshop?: typeof WORKSHOPS[number] };
+
+export function getMarketplaceItems(category: string): MarketItem[] {
   if (category === "seeds") {
     return getPlantableCrops().sort((a, b) => {
       const seasonRankA = isSeasonAllowed(a.seasons) ? 0 : 1;
@@ -521,7 +539,7 @@ export function getMarketplaceItems(category: string) {
       return a.unlockLevel - b.unlockLevel;
     });
   }
-  const items: ItemDef[] = [];
+  const items: MarketItem[] = [];
   for (const id in ITEM_DB) {
     if (!Object.prototype.hasOwnProperty.call(ITEM_DB, id)) continue;
     const item = ITEM_DB[id];
@@ -534,15 +552,54 @@ export function getMarketplaceItems(category: string) {
       items.push(item);
     }
   }
-  return items.sort((a, b) => a.unlockLevel - b.unlockLevel);
+  items.sort((a, b) => a.unlockLevel - b.unlockLevel);
+  if (category === "buildings") {
+    const sites = WORKSHOPS.slice().sort((a, b) => a.level - b.level);
+    for (const workshop of sites) {
+      items.push({
+        id: "workshop" + workshop.index, name: workshop.name, workshop,
+        category: ItemCategory.BUILDING, description: "购买后在生产工坊自动扩建",
+        sellPrice: 0, buyPrice: workshop.price, unlockLevel: workshop.level,
+        rarity: 1, iconColor: "#ffdb90",
+      });
+    }
+  }
+  return items;
 }
 
+
+// Like the craft list, keep the full scroll range and lazily mount rows.
+// Retain visited cards in this panel so returning to a row reuses its nodes.
+export function marketplaceWindow(count: number, pitch: number, height: number, cols: number,
+    mount: (index:number)=>Node) {
+  const cache = new Map<number,Node>();
+  let first = -1, last = -1;
+  return (offset:number) => {
+    const start = Math.max(0,Math.floor(offset/pitch)-1)*cols;
+    const end = Math.min(count,(Math.ceil((offset+height)/pitch)+1)*cols);
+    if (first === start && last === end) return;
+    for (let i=first;i<last;i++) if (i<start || i>=end) cache.get(i)!.active=false;
+    for (let i=start;i<end;i++) {
+      if (!cache.has(i)) cache.set(i,mount(i));
+      else if (i<first || i>=last) cache.get(i)!.active=true;
+    }
+    first=start;
+    last=end;
+  };
+}
+
+const marketplaceLevels = new WeakMap<Node, () => void>();
+
+export function refreshMarketplaceLevel(ui: any) {
+  const body = ui.panels.shop?.getChildByName("Body");
+  if (body) marketplaceLevels.get(body)?.();
+}
 
 export function drawMarketplaceGrid(
   ui: any,
   body: Node,
   gm: GameManager,
-  items: ItemDef[],
+  items: MarketItem[],
 ) {
   const viewportW = 284;
   const viewportH = 329;
@@ -573,15 +630,25 @@ export function drawMarketplaceGrid(
   (scrollView as any).elastic = false;
   scrollView.content = content;
 
-  items.forEach((item, index) => {
+  const mounted = new Map<number, Node>();
+  function renderItem(index: number, existing?: Node) {
+    const item = items[index];
     const unlocked = item.unlockLevel <= gm.playerLevel;
-    const marketplaceName = item.isCrop
+    const shop = item.workshop;
+    const owned = shop && CraftSystem.getInstance().ownsWorkshop(shop.index);
+    const marketplaceName = shop ? shop.name : item.isCrop
       ? ui.itemName(item.id).replace(/(?:种子|种薯)$/u, "")
       : ui.itemName(item.id);
     const col = index % cols;
     const row = Math.floor(index / cols);
-    const card = new Node(`MarketplaceItem_${item.id}`);
-    card.addComponent(UITransform).setContentSize(cellW, cellH);
+    const card = existing ?? new Node(`MarketplaceItem_${item.id}`);
+    if (existing) {
+      for (const child of [...card.children]) { child.removeFromParent(); child.destroy(); }
+    } else {
+      card.addComponent(UITransform).setContentSize(cellW, cellH);
+      mounted.set(index, card);
+      content.addChild(card);
+    }
     card.setPosition(
       -gridW / 2 + cellW / 2 + col * (cellW + gapX),
       contentH / 2 - topPadding - cellH / 2 - row * (cellH + gapY),
@@ -598,7 +665,11 @@ export function drawMarketplaceGrid(
     const iconPlate = new Node("MarketplaceIconPlate");
     iconPlate.setPosition(0, 32);
     fillRoundRect(iconPlate, 66, 60, 9, new Color(239, 207, 159, 215));
-    const icon = ui.createItemIcon(item.id, 50, true);
+    const icon = shop ? new Node("WorkshopPreview") : ui.createItemIcon(item.id, 50, true);
+    if (shop) {
+      icon.addComponent(UITransform).setContentSize(58, 58);
+      ui.applyUiIcon(item.id, icon);
+    }
     iconPlate.addChild(icon);
     if (unlocked && item.isCrop && item.seasons?.length) {
       const seasonIcons: Record<string, string> = {
@@ -625,7 +696,7 @@ export function drawMarketplaceGrid(
     card.addChild(iconPlate);
     card.addChild(
       ui.makeLabel(
-        unlocked ? marketplaceName : `Lv.${item.unlockLevel}`,
+        shop || unlocked ? marketplaceName : `Lv.${item.unlockLevel}`,
         12,
         new Color(65, 34, 21),
         true,
@@ -635,9 +706,10 @@ export function drawMarketplaceGrid(
         18,
       ),
     );
-    const price = ui.getSeedBuyPrice(item);
+    const price = shop ? shop.price : ui.getSeedBuyPrice(item);
     card.addChild(
       ui.makeLabel(
+        shop ? (!unlocked ? `Lv.${shop.level} 开放` : !shop.price ? "免费" : owned ? "已扩建" : `${price}金 · 含地块`) :
         item.id === "greenhouseCard" ? `${price}钻` : `${price}金`,
         10,
         new Color(113, 65, 26),
@@ -651,7 +723,7 @@ export function drawMarketplaceGrid(
     const buy = new Node("MarketplaceBuy");
     buy.addComponent(UITransform).setContentSize(78, 30);
     buy.setPosition(0, -49);
-    if (unlocked) {
+    if (unlocked && !owned) {
       const visual = new Node("MarketplaceBuyImage");
       setTextButtonVisual(ui, visual, "rose", "购买", 66, 34, 15);
       buy.addChild(visual);
@@ -661,7 +733,7 @@ export function drawMarketplaceGrid(
       strokeRoundRect(buy, 72, 24, 9, new Color(126, 106, 91, 190), 1.5);
       buy.addChild(
         ui.makeLabel(
-          "\u672a\u89e3\u9501",
+          owned && unlocked ? "已拥有" : "未解锁",
           12,
           new Color(78, 36, 28),
           true,
@@ -673,15 +745,34 @@ export function drawMarketplaceGrid(
       );
       bindCatalogPressFeedback(buy);
     }
-    buy
-      .addComponent(Button)
-      .node.on(Node.EventType.TOUCH_END, () =>
-        ui.buySeed(item, buy.worldPosition.clone()),
-      );
+    if (!owned || !unlocked) {
+      buy.addComponent(Button).node.on(Node.EventType.TOUCH_END, () => {
+        if (!shop) return ui.buySeed(item, buy.worldPosition.clone());
+        confirmWorkshopPurchase(ui, shop.index, () => {
+          ui.workshopRoot?.emit("workshop-tick");
+          if (card.isValid && card.parent === content) renderItem(index, card);
+        });
+      });
+    }
     card.addChild(buy);
-    if (!unlocked) card.addComponent(UIOpacity).opacity = 160;
-    content.addChild(card);
+    const opacity = card.getComponent(UIOpacity);
+    if (opacity || !unlocked) (opacity ?? card.addComponent(UIOpacity)).opacity = unlocked ? 255 : 160;
+    return card;
+  }
+  let level = gm.playerLevel;
+  marketplaceLevels.set(body, () => {
+    for (const [index, card] of mounted) {
+      const threshold = items[index].unlockLevel;
+      if ((threshold <= level) !== (threshold <= gm.playerLevel)) renderItem(index, card);
+    }
+    level = gm.playerLevel;
   });
+  const ensureRows = marketplaceWindow(items.length,cellH+gapY,viewportH,cols,renderItem);
+  const clampOffset = (value:number) => Math.max(0,Math.min(contentH-viewportH,value || 0));
+  ensureRows(clampOffset(ui.shopScrollOffset));
+  const onScroll = () => ensureRows(clampOffset(scrollView.getScrollOffset().y));
+  scrollView.node.on(ScrollView.EventType.SCROLLING,onScroll);
+  scrollView.node.on(ScrollView.EventType.SCROLL_ENDED,onScroll);
 
   attachPanelScrollState(
     ui,
@@ -842,36 +933,78 @@ export function renderShopPanelScrollable(ui: any) {
 }
 
 
+// Optional platform adapter. No entry is rendered until a rewarded video is
+// ready. The adapter must resolve true only for a completed viewing.
+type RewardedGold = { amount:number; ready:()=>boolean; watch:()=>Promise<boolean> };
+const watching = new WeakSet<object>();
+
 export function showGoldExchangeDialog(ui: any) {
   const gm = GameManager.getInstance();
-  const exchange = (diamonds: number, gold: number) => {
-    if (!gm.spendDiamond(diamonds)) {
-      ui.toast("钻石不足");
-      return;
-    }
+  if (watching.has(ui) || ui.dialogRoot?.active) return;
+  const ad: RewardedGold | undefined = ui.rewardedGold;
+  const reward = ad?.amount ?? 0;
+  const available = !!ad && Number.isSafeInteger(reward) && reward>0 && ad.ready();
+  let used=false;
+  const exchange = (diamonds:number,gold:number) => {
+    if (used) return;
+    used=true;
+    if (!gm.spendDiamond(diamonds)) { ui.toast("钻石不足，先去出售作物或交付订单吧"); return; }
     gm.addGold(gold);
-    ui.refreshTopBar();
-    ui.toast(`兑换成功：金币 +${gold}`);
+    ui.toast("兑换成功：金币 +"+gold);
   };
-  ui.showDialog(
-    "金币不足 · 钻石兑换",
-    `当前：${gm.gold}金币 / ${gm.diamond}钻石\n选择兑换档位后即可继续购买`,
-    [
-      { text: "10钻→1000金", cb: () => exchange(10, 1000) },
-      { text: "30钻→3500金", cb: () => exchange(30, 3500) },
-      { text: "稍后", cb: () => {} },
-    ],
-    true,
-    false,
-    true,
-  );
+  const watch = async () => {
+    if (used || !ad || !available || watching.has(ui)) return;
+    used=true;
+    watching.add(ui);
+    try {
+      if (!ad.ready()) { ui.toast("视频暂未准备好"); return; }
+      const complete=await ad.watch();
+      if (!ui.node?.isValid || gm !== GameManager.getInstance()) return;
+      if (complete !== true) { ui.toast("未完整观看，本次未获得金币"); return; }
+      gm.addGold(reward);
+      ui.toast("观看完成：金币 +"+reward);
+    } catch {
+      if (ui.node?.isValid) ui.toast("视频暂不可用，请稍后再试");
+    } finally {
+      watching.delete(ui);
+    }
+  };
+  const actions = [
+    {text:"10 钻石换 1000 金币",cb:()=>exchange(10,1000)},
+    {text:"30 钻石换 3500 金币",cb:()=>exchange(30,3500)},
+  ];
+  if (available) actions.unshift({text:"看视频领 "+reward+" 金币",cb:watch});
+  actions.push({text:"稍后再说",cb:()=>{used=true;}});
+  const height=actions.length*52+132;
+  const title="金币不足";
+  const buttons=actions.map((action,i)=>({
+    ...action,skin:i===actions.length-1 ? "neutral" : "confirm",
+    imageWidth:184,imageHeight:46,buttonY:height/2-134-i*52,
+  }));
+  ui.showDialog(title,"当前有 "+gm.diamond+" 钻石。也可以出售作物或交付订单赚取金币。",buttons);
+  const panel:Node|undefined=ui.dialogRoot?.getChildByName("Dialog");
+  if (!panel) return;
+  panel.getComponent(UITransform)?.setContentSize(288,height);
+  panel.getChildByName("DialogBackground")?.getComponent(UITransform)?.setContentSize(288,height);
+  panel.children.find(n=>n.getComponent(Label)?.string===title)?.setPosition(0,height/2-34);
+  const msg=panel.getChildByName("DialogMessage");
+  msg?.setPosition(0,height/2-76);
+  msg?.getComponent(UITransform)?.setContentSize(230,46);
+  buttons.forEach(({buttonY},i)=>{
+    panel.getChildByName("ButtonArt_"+i)?.setPosition(0,buttonY);
+    panel.getChildByName("Button_"+i)?.setPosition(0,buttonY);
+  });
 }
-
 
 export function buySeed(ui: any, crop: ItemDef, startWorld?: Vec3) {
   const gm = GameManager.getInstance();
   if (crop.unlockLevel > gm.playerLevel) {
     ui.toast(`Lv.${crop.unlockLevel} 解锁`);
+    return;
+  }
+  // A second tap may arrive before the spotlight moves to the close button.
+  if (crop.id === "chickenCoop" && gm.guideStep?.chapter === "place") {
+    ui.toast("背包已有鸡舍，回牧场放置吧！");
     return;
   }
   if (crop.id === "greenhouseCard") {
@@ -920,7 +1053,13 @@ export function buySeed(ui: any, crop: ItemDef, startWorld?: Vec3) {
     showGoldExchangeDialog(ui);
     return;
   }
-  InventorySystem.getInstance().addItem(crop.id, 1);
+  const added = InventorySystem.getInstance().addItem(crop.id, 1);
+  if (!added && crop.id === "chickenCoop") {
+    gm.addGold(price);
+    ui.toast("鸡舍未放入背包，金币已退回");
+    return;
+  }
+  if (added && crop.isCrop) gm.advanceGuide("buy");
   const rewardAnimated = startWorld
     ? animateRewardsToInventory(
         ui,
@@ -954,6 +1093,10 @@ export function useInventoryTool(ui: any, slotIndex: number) {
   const slot = InventorySystem.getInstance().slots[slotIndex];
   const item = slot ? getItem(slot.itemId) : undefined;
   if (!item || item.category !== ItemCategory.TOOL) return;
+  if (item.id === "greenhouseCard") {
+    ui.toast("点农田空地，选择标记“需卡”的反季种子后确认使用");
+    return;
+  }
   if (item.id === "speedTicket") {
     ui.showPanel("craft");
     ui.toast(
@@ -995,38 +1138,29 @@ export function useInventoryTool(ui: any, slotIndex: number) {
 
 
 export function useSpecialItem(ui: any, slotIndex: number) {
-  const slot = InventorySystem.getInstance().slots[slotIndex];
-  if (!slot) return;
-  const actions: Record<
-    string,
-    { title: string; message: string; action: () => string | null }
-  > = {
-    mysteryBox: {
-      title: "开启神秘礼盒",
-      message: "打开后可随机获得金币、钻石或当前等级种子。",
-      action: () => GameManager.getInstance().openMysteryBox(),
-    },
-    luckyStar: {
-      title: "幸运祈愿",
-      message: "消耗1颗幸运星，随机获得600~1000金币或8~12钻石。",
-      action: () => GameManager.getInstance().useLuckyStar(),
-    },
-    jade: {
-      title: "翡翠兑换",
-      message: "消耗1块翡翠，兑换20钻石。",
-      action: () => GameManager.getInstance().exchangeJade(),
-    },
+  const inv = InventorySystem.getInstance();
+  const slot = inv.slots[slotIndex];
+  const item = slot && getItem(slot.itemId);
+  if (!item?.bagAction || slot.count < 1) return;
+  const gm = GameManager.getInstance();
+  const actions: Record<string, () => string | null> = {
+    mysteryBox: () => gm.openMysteryBox(slotIndex),
+    luckyStar: () => gm.useLuckyStar(slotIndex),
+    jade: () => gm.exchangeJade(slotIndex),
   };
-  const itemId = slot.itemId;
-  const config = actions[itemId];
-  if (!config) return;
-  ui.showDialog(config.title, config.message, [
-    { text: "取消", cb: () => {} },
+  const use = actions[item.id];
+  if (!use) return;
+  let closed = false;
+  ui.showDialog(item.name + " ×" + slot.count, item.description, [
+    { text: "取消", skin: "neutral", cb: () => { closed = true; } },
     {
-      text: itemId === "mysteryBox" ? "开启" : "使用",
+      text: item.bagAction, skin: "confirm",
       cb: () => {
-        const result = config.action();
-        ui.toast(result || `${ui.itemName(itemId)}数量不足`);
+        if (closed) return;
+        closed = true;
+        if (inv.slots[slotIndex] !== slot) return ui.toast("背包已变化，请重新选择");
+        const result = inv.runBatch(use);
+        ui.toast(result || item.name + "数量不足");
       },
     },
   ]);

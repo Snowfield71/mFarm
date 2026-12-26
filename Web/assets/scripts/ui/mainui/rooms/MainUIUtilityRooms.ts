@@ -1,12 +1,12 @@
-import { BlockInputEvents, Button, Color, Graphics, Label, LabelOutline, Mask, Node, ScrollView, Tween, tween, UIOpacity, UITransform, Vec2, Vec3, view } from "cc";
+import { BlockInputEvents, Button, Color, Graphics, Label, LabelOutline, Mask, Node, ScrollView, Tween, tween, UIOpacity, UITransform, Vec3, view } from "cc";
 import { Design } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
 import { getAllRecipes } from "../../../config/RecipeConfig";
-import { inventorySlotMatchesCategory, mountTextInventoryCategoryTabs, type InventoryCategory } from "../panels/MainUIPanelCore";
+import { inventorySlotMatchesCategory, mountTextCategoryTabs, mountTextInventoryCategoryTabs, type InventoryCategory } from "../panels/MainUIPanelCore";
 import { getItem } from "../../../config/ItemConfig";
 import {
-  HOUSE_PROTOTYPE_DECOR, HOUSE_DISPLAY_SLOTS, houseDecorSlotKind, getHouseDecorChoices, normalizeHouseLayout, type HouseDecor, type HouseEditSlot,
+  HOUSE_PROTOTYPE_DECOR, HOUSE_TABLE_SLOTS, HOUSE_DISPLAY_SLOTS, houseDecorSlotKind, normalizeHouseLayout, type HouseDecor, type HouseEditSlot,
 } from "../../../config/HouseDecorConfig";
 import { LandSystem, WELL_HOIST_TURNS, type WellWaterStored } from "../../../systems/LandSystem";
 import { fillRect, fillRoundRect, strokeRoundRect, bindTaskStylePressFeedback } from "../../utils/UIDraw";
@@ -51,16 +51,6 @@ function label(ui: any, parent: Node, text: string, size: number, x: number, y: 
 
 function updateLabel(label: Label, value: string) {
   if (label.string !== value) label.string = value;
-}
-
-function card(parent: Node, name: string, y: number, w: number, h: number) {
-  const node = new Node(name);
-  node.setPosition(0, y);
-  node.addComponent(UITransform).setContentSize(w, h);
-  fillRoundRect(node, w, h, 12, new Color(255, 238, 200, 246));
-  strokeRoundRect(node, w, h, 12, new Color(137, 77, 36, 226), 1.8);
-  parent.addChild(node);
-  return node;
 }
 
 function action(room: Room, parent: Node, name: string, x: number, y: number, width: number,
@@ -125,12 +115,6 @@ export function openUtilityRoom(ui: any, slotId: number, id: UtilityRoomId, visi
 
   const actors = new Node("UtilityRoomActors");
   dialog.addChild(actors);
-  if (id === "well") {
-    const rim = new Node("WellForegroundRim");
-    rim.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
-    ui.applyUiIcon("wellRoomForeground", rim);
-    dialog.addChild(rim);
-  }
   const hud = new Node("UtilityRoomHUD");
   dialog.addChild(hud);
   let closed = false;
@@ -184,6 +168,8 @@ export function openUtilityRoom(ui: any, slotId: number, id: UtilityRoomId, visi
 }
 
 function mountWarehouse(room: Room) {
+  const game = GameManager.getInstance();
+  let guiding = game.needsUtilityLesson("warehouse");
   const { ui, hud } = room;
   const inventory = InventorySystem.getInstance();
   let category: InventoryCategory = "all";
@@ -191,6 +177,7 @@ function mountWarehouse(room: Room) {
   const recipes = getAllRecipes().filter(recipe => recipe.requiredLevel <= GameManager.getInstance().playerLevel);
   const dock = new Node("WarehouseDock");
   dock.setPosition(0, DOCK_Y);
+  dock.active = false;
   hud.addChild(dock);
 
   const window = new Node("WarehouseStorageWindow");
@@ -207,10 +194,11 @@ function mountWarehouse(room: Room) {
   paper.addComponent(UITransform).setContentSize(294, 306);
   window.addChild(paper);
   const scrollArt = new Node("WarehouseScrollParchment");
-  scrollArt.addComponent(UITransform).setContentSize(294, 294 * 1226 / 1183);
-  scrollArt.setPosition(0, 0);
+  scrollArt.addComponent(UITransform).setContentSize(296, 324);
+  scrollArt.setPosition(0, 14);
   ui.applyUiIcon("warehouseStorageScroll", scrollArt);
   paper.addChild(scrollArt);
+  const storageTitle = label(ui, paper, "仓库存储", 16, 3, 154, 92);
   // Keep the scroll view mounted. The shield stays below the ribbon hit area.
   const shield = new Node("WarehouseStorageTransitionShield");
   shield.addComponent(UITransform).setContentSize(294, 306);
@@ -220,21 +208,39 @@ function mountWarehouse(room: Room) {
 
   function transitionStorage(visible: boolean) {
     showing = visible;
+    dock.active = false;
+    grid.viewport.active = false;
     Tween.stopAllByTarget(window);
+    // Start at the chest lid. A reversed tween continues from its current pose.
+    const zoom = !prepMode;
+    const origin = zoom ? new Vec3(chest.position.x, chest.position.y + 12, 0) : new Vec3(0, tuckedY, 0);
+    const small = zoom ? 0.14 : 1;
+    if (!window.active) {
+      window.setPosition(origin.x, origin.y);
+      window.setScale(small, small, 1);
+    }
     window.active = true;
     shield.active = true;
     floor.active = visible;
     syncChestHand(false);
     tween(window).bindNodeState(true)
-      .to(visible ? 0.18 : 0.15, { position: new Vec3(0, visible ? shownY : tuckedY, 0) }, {
+      .to(zoom ? (visible ? 0.38 : 0.22) : (visible ? 0.18 : 0.15), {
+        position: visible ? new Vec3(0, shownY, 0) : origin,
+        scale: visible ? Vec3.ONE : new Vec3(small, small, 1),
+      }, {
         easing: visible ? "sineOut" : "sineIn",
-        onUpdate: () => { opacity.opacity = Math.round(255 * (window.position.y - tuckedY) / (shownY - tuckedY)); },
+        onUpdate: () => {
+          const progress = (window.position.y - origin.y) / (shownY - origin.y);
+          opacity.opacity = Math.round(255 * Math.max(0, Math.min(1, zoom ? progress * 2 : progress)));
+        },
       })
       .call(() => {
         if (!room.current()) return;
         opacity.opacity = visible ? 255 : 0;
         shield.active = false;
-        if (!visible) {
+        if (visible) {
+          refresh();
+        } else {
           window.active = false;
           prepMode = false;
           syncChestHand(true);
@@ -251,7 +257,7 @@ function mountWarehouse(room: Room) {
   }
   // A physical chest is the storage entry. The separate table remains for recipes.
   const chest = new Node("WarehouseChest");
-  chest.setPosition(63 - 168, 301 - 379);
+  chest.setPosition(63 - 168, 301 - 408);
   chest.addComponent(UITransform).setContentSize(76, 68);
   const shadow = new Node("WarehouseChestContactShadow");
   shadow.setPosition(0, -21);
@@ -293,8 +299,8 @@ function mountWarehouse(room: Room) {
   window.setSiblingIndex(hud.children.length - 1);
   window.active = false;
   const floor = new Node("WarehouseFloorToggle");
-  floor.setPosition(0, 301 - 447);
-  floor.addComponent(UITransform).setContentSize(210, 22);
+  floor.setPosition(0, 301 - 424);
+  floor.addComponent(UITransform).setContentSize(202, 18);
   floor.addComponent(Button);
   floor.active = false;
   syncChestHand(true);
@@ -309,7 +315,7 @@ function mountWarehouse(room: Room) {
 
   // The ribbon is painted in the PNG. Only its touch area is a runtime node.
   const ribbon = new Node("WarehouseScrollRibbonHit");
-  ribbon.setPosition(126, -139);
+  ribbon.setPosition(116, -128);
   ribbon.addComponent(UITransform).setContentSize(38, 34);
   ribbon.addComponent(Button);
   ribbon.on(Node.EventType.TOUCH_END, (event: any) => {
@@ -317,8 +323,8 @@ function mountWarehouse(room: Room) {
     if (!ui.dialogRoot.getChildByName("CropMaturityDialog")) collapseStorage();
   });
   window.addChild(ribbon);
-  // Match the parchment face (~275 px), not the rolled ends or the inset grid.
-  const categoryUI = mountTextInventoryCategoryTabs(ui, paper, 275, 104, key => {
+  // Match the parchment face (~270 px), not the rolled ends or the inset grid.
+  const categoryUI = mountTextInventoryCategoryTabs(ui, paper, 270, 107, key => {
     if (!room.current()) return;
     category = key; selected = ""; amount = 1; takeAll = false;
     refresh(); strip.scroll.scrollToLeft(0); grid.scroll.scrollToTop(0);
@@ -332,8 +338,9 @@ function mountWarehouse(room: Room) {
     const withdraw = takeAll ? item.stored : amount;
     const down = deposit > 0 && deposit <= item.bag ? "↓" + compact(item.bag - deposit) : "";
     const up = withdraw > 0 && withdraw <= item.stored ? "↑" + compact(item.bag + withdraw) : "";
-    return [down, up].filter(Boolean).join(" · ") || "包 " + compact(item.bag);
+    return [down, up].filter(Boolean).join(" ") || "包 " + compact(item.bag);
   }
+  const gridPitch = 65;
   function makeScroller(parent: Node, name: string, width: number, height: number, y: number, horizontal: boolean) {
     const viewport = new Node(name);
     viewport.setPosition(0,y);
@@ -349,29 +356,52 @@ function mountWarehouse(room: Room) {
     const scroll = viewport.addComponent(ScrollView);
     scroll.horizontal = horizontal; scroll.vertical = !horizontal;
     scroll.inertia = true; scroll.cancelInnerEvents = true; scroll.content = content;
-    const tiles = new Map<string,{node:Node; index:number; count:Label; face:Node; band?:Node; edge?:Node; selected?:boolean}>();
+    const tiles = new Map<string,{node:Node; index:number; count:Label; face:Node; band?:Node; edge:Node; selected?:boolean}>();
     let w = width, h = height;
     function update(items: StockRow[]) {
       const visible = new Set(items.map(item=>item.itemId));
       for (const [id,tile] of tiles) if (!visible.has(id)) { tile.node.destroy(); tiles.delete(id); }
       const nextW = horizontal ? Math.max(width,items.length * 94) : width;
-      const nextH = horizontal ? height : Math.max(height,Math.ceil(items.length/4)*61);
+      const nextH = horizontal ? height : Math.max(height,Math.ceil(items.length/4)*gridPitch);
       if (nextW !== w || nextH !== h) { w=nextW;h=nextH;size.setContentSize(w,h); }
       items.forEach((item,i)=>{
         let tile = tiles.get(item.itemId);
         if (!tile) {
           const node = new Node(name+"Item_"+item.itemId);
-          node.addComponent(UITransform).setContentSize(horizontal ? 92 : 61, horizontal ? 46 : 56);
+          node.addComponent(UITransform).setContentSize(horizontal ? 92 : 64, horizontal ? 46 : 72);
           content.addChild(node);
           const face = new Node("Face"); node.addChild(face);
           const band = horizontal ? new Node("FlowerPriceColor") : undefined;
-          const edge = horizontal ? new Node("WarehouseCardOutline") : undefined;
+          const edge = new Node("WarehouseCardOutline");
           if (band) { band.setPosition(-29.25, 0); node.addChild(band); }
-          if (edge) node.addChild(edge);
-          const icon: Node = ui.createItemIcon(item.itemId,horizontal ? 24 : 28);
-          icon.setPosition(horizontal ? -28 : 0, horizontal ? 0 : 10); node.addChild(icon);
-          label(ui,node,getItem(item.itemId)?.name || item.itemId,10,horizontal ? 16 : 0,horizontal ? 9 : -6,horizontal ? 57 : 59);
-          const count = label(ui,node,"",10,horizontal ? 16 : 0,horizontal ? -8 : -20,horizontal ? 57 : 59,SOFT);
+          node.addChild(edge);
+          let count: Label;
+          if (horizontal) {
+            const icon: Node = ui.createItemIcon(item.itemId,24);
+            icon.setPosition(-28,0); node.addChild(icon);
+            label(ui,node,getItem(item.itemId)?.name || item.itemId,10,16,9,57);
+            count = label(ui,node,"",10,16,-8,57,SOFT);
+          } else {
+            // Match MainUIPanelCore's inventory cell, scaled as a single unit.
+            node.setScale(0.875, 0.875, 1);
+            face.addComponent(UITransform).setContentSize(64, 72);
+            ui.applyUiIcon("inventorySlotSkin", face);
+            const icon: Node = ui.createItemIcon(item.itemId, 37, true);
+            icon.setPosition(0, 15); node.addChild(icon);
+            const title = ui.makeLabel(ui.itemName(item.itemId), 10, new Color(91,52,26), true, 0,-8,58,14);
+            const amountText: Node = ui.makeLabel("x" + item.stored, 12, new Color(83,43,17), true, 0,-24,56,18);
+            amountText.name = "WarehouseCount";
+            count = amountText.getComponent(Label)!;
+            // The quantity changes in place after transfers; render the live string.
+            count.cacheMode = Label.CacheMode.NONE;
+            for (const caption of [title, amountText]) {
+              const text = caption.getComponent(Label)!;
+              text.enableWrapText = false;
+              text.overflow = Label.Overflow.SHRINK;
+              node.addChild(caption);
+            }
+            strokeRoundRect(edge,62,70,9,new Color(220,111,29),2);
+          }
           node.addComponent(Button);
           node.on(Node.EventType.TOUCH_END,(event:any)=>{
             event?.stopPropagation?.();
@@ -382,18 +412,19 @@ function mountWarehouse(room: Room) {
         }
         if (tile.index !== i) {
           tile.index=i;
-          tile.node.setPosition(horizontal ? 47+i*94 : 32.5+i%4*65, horizontal ? -24 : -30-Math.floor(i/4)*61);
+          tile.node.setPosition(horizontal ? 47+i*94 : (0.5+i%4)*gridPitch, horizontal ? -24 : -(0.5+Math.floor(i/4))*gridPitch);
         }
         const chosen = selected===item.itemId;
         if (tile.selected !== chosen) {
           tile.selected=chosen;
-          const fill = horizontal ? (chosen ? new Color(255,241,196) : new Color(255,235,196,250))
-            : (chosen ? new Color(255,224,155) : new Color(243,214,174));
-          const edge = horizontal ? (chosen ? new Color(220,111,29) : new Color(208,137,66))
-            : (chosen ? new Color(164,98,37) : new Color(191,143,90));
-          fillRoundRect(tile.face,horizontal ? 91 : 60,horizontal ? 44 : 55,8,fill);
-          strokeRoundRect(tile.edge || tile.face,horizontal ? 91 : 60,horizontal ? 44 : 55,8,edge,chosen ? 1.8 : 1.2);
-          if (tile.band) {
+          if (!tile.band) {
+            tile.edge.active = chosen;
+          } else {
+            const fill = chosen ? new Color(255,241,196) : new Color(255,235,196,250);
+            const edge = chosen ? new Color(220,111,29) : new Color(208,137,66);
+            fillRoundRect(tile.face,91,44,8,fill);
+            tile.edge.getComponent(Graphics)?.clear();
+            strokeRoundRect(tile.edge,91,44,8,edge,chosen ? 1.8 : 1.2);
             const paint = tile.band.getComponent(Graphics) || tile.band.addComponent(Graphics);
             paint.clear();
             paint.fillColor = chosen ? new Color(255,220,139) : new Color(255,224,157);
@@ -403,7 +434,7 @@ function mountWarehouse(room: Room) {
             paint.fill();
           }
         }
-        updateLabel(tile.count, horizontal ? bagCountPreview(item) : "× " + item.stored);
+        updateLabel(tile.count, horizontal ? bagCountPreview(item) : "x" + item.stored);
       });
     }
     return {viewport,scroll,update, preview(item: StockRow) {
@@ -411,10 +442,11 @@ function mountWarehouse(room: Room) {
       if (horizontal && tile) updateLabel(tile.count, bagCountPreview(item));
     }};
   }
-  const grid=makeScroller(paper,"WarehouseStorageGrid",260,188,-15,false);
-  const strip=makeScroller(dock,"WarehouseStockStrip",282,48,21,true);
-  const empty = label(ui,dock,"",11,0,22,232,SOFT);
-  const controlsY = -30;
+  const grid=makeScroller(paper,"WarehouseStorageGrid",4*gridPitch,3*gridPitch,-13.5,false);
+  const stripY = 22;
+  const strip=makeScroller(dock,"WarehouseStockStrip",282,48,stripY,true);
+  const empty = label(ui,dock,"",11,0,stripY,232,SOFT);
+  const controlsY = -28;
   function makeQuantityStepper(name: string, x: number, caption: string, delta: number) {
     let held = false;
     let elapsed = 0;
@@ -446,6 +478,26 @@ function mountWarehouse(room: Room) {
   const all = action(room,dock,"All",-35,controlsY,47,"全部","neutral",()=>{takeAll=true;refreshTransferControls();});
   const take = action(room,dock,"TakeStock",31,controlsY,64,"取出","confirm",()=>move(false));
   const store = action(room,dock,"StoreStock",102,controlsY,64,"存入","rose",()=>move(true));
+  // Keep the first-visit cue local to the inventory, outside the scroll mask.
+  const stockCue = guiding ? new Node("WarehouseStockCue") : null;
+  if (stockCue) {
+    stockCue.addComponent(UITransform).setContentSize(16, 21);
+    ui.applyUiIcon("barnCowSelectionPointer", stockCue);
+    dock.addChild(stockCue);
+    stockCue.active = false;
+  }
+  function syncStockCue(x: number | null) {
+    if (!stockCue || (x === null ? !stockCue.active : stockCue.active && stockCue.position.x === x)) return;
+    Tween.stopAllByTarget(stockCue);
+    stockCue.active = x !== null;
+    if (x === null) return;
+    const y = x === -94 ? stripY + 31 : controlsY + 24;
+    stockCue.setPosition(x, y);
+    tween(stockCue).bindNodeState(true).repeatForever(tween(stockCue)
+      .to(0.48, { position: new Vec3(x, y - 6, 0) }, { easing: "sineInOut" })
+      .to(0.48, { position: new Vec3(x, y, 0) }, { easing: "sineInOut" })
+      .delay(0.28)).start();
+  }
   function move(deposit: boolean) {
     const row=currentRows.find(r=>r.itemId===selected);
     const available=deposit ? row?.bag : row?.stored;
@@ -453,7 +505,14 @@ function mountWarehouse(room: Room) {
     if (!available || count<1 || count>available) return;
     const ok=deposit ? inventory.depositWarehouse(selected,count) : inventory.withdrawWarehouse([{itemId:selected,count}]);
     ui.toast(ok ? (deposit ? "已存入仓库" : "已取回背包") : "库存或背包空间不足");
-    if (ok) {amount=1;takeAll=false;}
+    if (ok) {
+      amount=1; takeAll=false;
+      if (guiding) {
+        guiding = false;
+        game.finishUtilityLesson("warehouse");
+        syncStockCue(null);
+      }
+    }
     refresh();
   }
   const prepTitle=label(ui,paper,"",16,0,105,247);
@@ -492,13 +551,17 @@ function mountWarehouse(room: Room) {
     currentRows=Array.from(rows.values()).filter(row=>inventorySlotMatchesCategory(row.itemId,category));
     if (!currentRows.some(row=>row.itemId===selected)) selected="";
     strip.update(currentRows);
-    if (showing && !prepMode) grid.update(currentRows.filter(item => item.stored > 0));
+    const showStock = showing && !prepMode && !shield.active;
+    dock.active = grid.viewport.active = showStock;
+    if (showStock) grid.update(currentRows.filter(item => item.stored > 0));
     updateLabel(empty,currentRows.length?"":"当前分类没有物品");
     refreshTransferControls();
+    syncStockCue(!guiding || !showStock || !currentRows.length ? null :
+      !selected ? -94 : store.button.interactable ? 102 : 31);
     if (!showing) return;
+    updateLabel(storageTitle, prepMode ? "配方备料" : "仓库存储");
     if (categoryUI.root.active === prepMode) categoryUI.root.active = !prepMode;
     if (!prepMode) categoryUI.select(category);
-    if(grid.viewport.active===prepMode) grid.viewport.active=!prepMode;
     for (const node of [prev.hit,next.hit,prepare.hit,prepTitle.node,...prepLines.map(l=>l.node)]) {
       if(node.active!==prepMode) node.active=prepMode;
     }
@@ -517,28 +580,55 @@ function mountWarehouse(room: Room) {
 
 // Positions and layer edges copied from the approved 336 × 602 mockup.
 const HOUSE_PICTURE = { x: 169, y: 206.5, w: 74, h: 59 };
-const HOUSE_SHELF = { x: 169, y: 268, w: 90, h: 44 };
-const HOUSE_SHELF_SURFACE_Y = 269;
-const HOUSE_EDIT_SLOTS: readonly HouseEditSlot[] = ["wall", ...HOUSE_DISPLAY_SLOTS, "tabletop", "rug"];
-const HOUSE_DEFAULT_DECOR: Partial<Record<HouseEditSlot, HouseDecor["id"]>> = {
-  wall: "sunflowerFrame", tabletop: "flowerCup", rug: "wovenRug",
+const HOUSE_SHELF = { x: 169, y: 267, w: 90, h: 44 };
+const HOUSE_SHELF_SURFACE_Y = 266;
+// The tab rule meets the inner strokes at x=53 and x=701; only cards need gutters.
+const HOUSE_TABS_WIDTH = Math.round((701 - 53) * FARM_BUILDING_DIALOG_WIDTH / FARM_BUILDING_SOURCE_WIDTH);
+const HOUSE_DOCK_WIDTH = 272;
+const HOUSE_CATEGORIES = [
+  { id: "furniture", text: "家具", icon: "houseDecorStoolFront", iconSize: 30, iconHeight: 24 },
+  { id: "ornament", text: "摆件", icon: "houseDecorTeapot", iconSize: 30, iconHeight: 24 },
+  { id: "wall", text: "墙饰", icon: "houseDecorFrame", iconSize: 30, iconHeight: 24 },
+  { id: "rug", text: "地毯", icon: "houseDecorRugThumb", iconSize: 32, iconHeight: 14 },
+] as const;
+type HouseCategory = typeof HOUSE_CATEGORIES[number]["id"];
+type HouseCard = {
+  id: HouseDecor["id"]; text: string; w: number; h: number; thumbnail?: string;
 };
-const HOUSE_EDIT_POINTS = {
-  wall: { center: [169, 207], hit: [100, 61], dot: [210, 191] },
-  displayLeft:  { center: [145, 260], hit: [24, 42], dot: [145, 246] },
-  display:      { center: [169, 260], hit: [24, 42], dot: [169, 246] },
-  displayRight: { center: [193, 260], hit: [24, 42], dot: [193, 246] },
-  tabletop: { center: [234, 302], hit: [70, 38], dot: [257, 302] },
-  rug: { center: [168, 398], hit: [196, 39], dot: [253, 398] },
-} as const;
+const HOUSE_CARDS: Record<HouseCategory, HouseCard[]> = {
+  furniture: [
+    { id: "teaTable", text: "小桌", w: 54, h: 23 },
+    { id: "diningChair", text: "圆凳", w: 32, h: 26 },
+    { id: "wallShelf", text: "木架", w: 52, h: 26 },
+  ],
+  ornament: [
+    { id: "flowerCup", text: "茶杯", w: 27, h: 25 },
+    { id: "redBook", text: "红皮书", w: 36, h: 24 },
+    { id: "warmLamp", text: "台灯", w: 26, h: 27 },
+    { id: "shelfTeapot", text: "茶壶", w: 31, h: 25 },
+    { id: "shelfCandle", text: "蜡烛", w: 18, h: 26 },
+    { id: "wildflowerVase", text: "花瓶", w: 20, h: 28 },
+  ],
+  wall: [
+    { id: "sunflowerFrame", text: "向日葵", w: 35, h: 28 },
+    { id: "roseFrame", text: "玫瑰", w: 35, h: 28 },
+    { id: "daisyFrame", text: "小雏菊", w: 35, h: 28 },
+    { id: "wallClock", text: "挂钟", w: 26, h: 26 },
+  ],
+  rug: [
+    { id: "wovenRug", text: "麦穗毯", thumbnail: "houseDecorRugThumb", w: 54, h: 21 },
+    { id: "sageRug", text: "鼠尾草毯", thumbnail: "houseDecorSageRugThumb", w: 54, h: 21 },
+  ],
+};
+const HOUSE_EDIT_SLOTS: readonly HouseEditSlot[] = [
+  "table", "chair", "cabinet", ...HOUSE_TABLE_SLOTS, ...HOUSE_DISPLAY_SLOTS, "wall", "windowWall", "rug",
+];
 
 function mountHouse(room: Room, actors: Node) {
   const { ui, hud, land, slotId } = room;
   const game = GameManager.getInstance();
   const owned = game.getUnlockedHouseDecor();
   let committed = normalizeHouseLayout(land.getBuildingSlot(slotId)?.houseLayout, owned);
-  let editing: HouseEditSlot | undefined;
-  let selection: HouseDecor["id"] | undefined;
   const visuals = new Map<HouseEditSlot, Map<HouseDecor["id"], Node>>();
   const mounts = new Map<HouseEditSlot, Node>();
 
@@ -567,7 +657,7 @@ function mountHouse(room: Room, actors: Node) {
     return node;
   }
   const clock = icon(actors, "HouseWallClock", "houseDecorWallClock", 35, 35);
-  at(clock, 267, 176);
+  at(clock, 105, 187);
   function makeClockHand(name: string, key: string, w: number, h: number) {
     const pivot = new Node(name);
     clock.addChild(pivot);
@@ -588,12 +678,15 @@ function mountHouse(room: Room, actors: Node) {
   }
 
   const rug = mount("rug", actors, "HouseRugMount");
-  at(rug, 163.5, 387.5);
+  at(rug, 176.5, 421);
   // Both the table apron/legs and the stool must occlude the rug independently.
-  at(icon(actors, "HouseTableFront", "houseDecorTableFront", 181, 41), 167.5, 345.5);
-  at(icon(actors, "HouseStoolFront", "houseDecorStoolFront", 76, 60), 166, 363);
-  const table = mount("tabletop", actors, "HouseTabletopSocket");
-  at(table, 232, 314);
+  const desk = icon(actors, "HouseTableFront", "houseDecorTableFront", 176, 72);
+  at(desk, 176, 355);
+  for (const key of HOUSE_TABLE_SLOTS) {
+    mount(key, desk, key === "tabletop" ? "HouseTabletopSocket" : "HouseTabletopSocket_" + key);
+  }
+  const stool = icon(actors, "HouseStoolFront", "houseDecorStoolFront", 75, 64);
+  at(stool, 176.5, 394);
   const wall = mount("wall", actors, "HousePictureMount");
   at(wall, HOUSE_PICTURE.x, HOUSE_PICTURE.y);
   const shelf = new Node("HouseWallShelf");
@@ -611,202 +704,180 @@ function mountHouse(room: Room, actors: Node) {
     if (!item) return;
     const kind = houseDecorSlotKind(slot);
     const [w, h] = kind === "wall" ? [74, 59] : kind === "rug" ? [199, 63] :
-      kind === "tabletop" ? id === "flowerCup" ? [34, 30] : id === "warmLamp" ? [39, 44] : [35, 47] :
+      kind === "tabletop" ? id === "redBook" ? [48, 31] : id === "flowerCup" ? [34, 30] : id === "warmLamp" ? [38, 41] : [35, 47] :
       id === "shelfTeapot" ? [23, 19] : id === "shelfCandle" ? [14, 22] : [20, 23];
-    const node = artFor(mounts.get(slot)!, item, w, h);
-    if (kind === "display" || kind === "tabletop") node.setPosition(0, ("itemIcon" in item ? Math.min(w, h) : h) / 2 - 1);
-    cache.set(id, node);
+    const layer = new Node("HousePlaced_" + id);
+    mounts.get(slot)!.addChild(layer);
+    // Contact shadows are painted into each sprite. Align its solid foot, not
+    // the transparent lower edge of the shadow, with the supporting surface.
+    const node = artFor(layer, item, w, h);
+    if (kind === "display" || kind === "tabletop") {
+      const footInset = kind === "display" ? 2 : 1;
+      node.setPosition(0, ("itemIcon" in item ? Math.min(w, h) : h) / 2 - footInset);
+    }
+    cache.set(id, layer);
   }
   icon(shelf, "HouseShelfLip", "houseDecorShelfLip", HOUSE_SHELF.w, HOUSE_SHELF.h);
 
-  const hotspots = HOUSE_EDIT_SLOTS.map(slot => {
-    const pos = HOUSE_EDIT_POINTS[slot];
-    const hit = new Node(`HouseSlot_${slot}`);
-    hit.addComponent(UITransform).setContentSize(pos.hit[0], pos.hit[1]);
-    at(hit, pos.center[0], pos.center[1]);
-    hit.addComponent(Button);
-    hud.addChild(hit);
-    // A transparent PNG atlas frame; the hit node is deliberately not drawn.
-    const small = houseDecorSlotKind(slot) === "display";
-    const dot = icon(hit, "HouseEditDot", "houseDecorEditDot", small ? 15 : 22, small ? 15 : 22);
-    dot.setPosition(pos.dot[0] - pos.center[0], pos.center[1] - pos.dot[1]);
-    // Keep the locator at the same anchor; selection is a lift of the marker,
-    // not a box over the preview art or an additional touch target.
-    const pinSize = small ? 18 : 25;
-    const pin = icon(hit, `HouseActivePin_${slot}`, "houseDecorEditDot", pinSize, pinSize);
-    const pinX = pos.dot[0] - pos.center[0];
-    const pinY = pos.center[1] - pos.dot[1] + 1;
-    pin.setPosition(pinX, pinY);
-    pin.active = false;
-    bindTaskStylePressFeedback(hit, dot);
-    hit.on(Node.EventType.TOUCH_END, (event: any) => {
-      event?.stopPropagation?.();
-      openEditor(slot);
-    });
-    return { slot, dot, pin, pinX, pinY };
-  });
-
+  const furniture: Partial<Record<HouseEditSlot, Node>> = {
+    table: desk, chair: stool, cabinet: shelf, windowWall: clock,
+  };
   const dock = new Node("HouseDecorDock");
   dock.setPosition(0, DOCK_Y);
   hud.addChild(dock);
   const overview = new Node("HouseOverview");
   dock.addChild(overview);
-  label(ui, overview, "我的小屋", 16, 0, 35, 230);
-  const idleTip = label(ui, overview, "布置你的小屋", 11, 0, 11, 260, SOFT);
-  label(ui, overview, "点场景里的圆形标记，预览或更换摆设", 13, 0, -16, 272, SOFT);
-  const picker = new Node("HouseDecorPicker");
-  picker.active = false;
-  dock.addChild(picker);
-  const title = label(ui, picker, "", 14, -86, 47, 116);
-  const previewHint = label(ui, picker, "", 10, 92, 47, 116, SOFT);
-  const viewportWidth = 268;
-  const viewportHeight = 54;
-  const cardWidth = 84;
-  const cardStep = 91;
-  const viewport = new Node("HouseDecorViewport");
-  viewport.setPosition(0, 10);
-  viewport.addComponent(UITransform).setContentSize(viewportWidth, viewportHeight);
-  viewport.addComponent(Mask);
-  picker.addChild(viewport);
+  const groups = new Map<HouseCategory, Node>();
+  const highlights = new Map<HouseDecor["id"], Node>();
+  const tabs = mountTextCategoryTabs(ui, overview, HOUSE_TABS_WIDTH, 31, HOUSE_CATEGORIES, key => {
+    if (room.current()) selectGroup(key);
+  });
+  function selectGroup(key: HouseCategory) {
+    tabs.select(key);
+    for (const [id, group] of groups) group.active = id === key;
+  }
+  for (const { id } of HOUSE_CATEGORIES) {
+    const group = new Node("HouseGroup_" + id);
+    group.setPosition(0, -23);
+    overview.addChild(group);
+    groups.set(id, group);
+    const cards = HOUSE_CARDS[id].filter(card => owned.has(card.id));
+    // A persistent viewport per category keeps its horizontal offset on tab changes.
+    const step = 68;
+    const height = 58;
+    const width = Math.max(HOUSE_DOCK_WIDTH, cards.length * step);
+    group.addComponent(UITransform).setContentSize(HOUSE_DOCK_WIDTH, height);
+    group.addComponent(Mask);
+    const row = new Node("HouseCardRow");
+    const size = row.addComponent(UITransform);
+    size.setAnchorPoint(0, 0.5);
+    size.setContentSize(width, height);
+    row.setPosition(-HOUSE_DOCK_WIDTH / 2, 0);
+    group.addChild(row);
+    const scroll = group.addComponent(ScrollView);
+    scroll.horizontal = true;
+    scroll.vertical = false;
+    scroll.inertia = true;
+    scroll.elastic = false;
+    scroll.cancelInnerEvents = true;
+    scroll.content = row;
+    cards.forEach((card, i) => {
+      const item = HOUSE_PROTOTYPE_DECOR.find(entry => entry.id === card.id);
+      if (!item) return;
+      const hit = new Node("HouseCard_" + item.id);
+      hit.setPosition((width - cards.length * step) / 2 + (i + 0.5) * step, 0);
+      hit.addComponent(UITransform).setContentSize(step - 2, 55);
+      row.addChild(hit);
+      icon(hit, "HouseCard", "houseDecorChoice", step - 4, 54);
+      highlights.set(item.id, icon(hit, "HouseCardPlaced", "houseDecorChoiceSelected", step - 4, 54));
+      icon(hit, "HouseCardIcon", card.thumbnail ?? item.icon, card.w, card.h).setPosition(0, 8);
+      label(ui, hit, card.text, 11, 0, -14, step - 4);
+      hit.addComponent(Button);
+      hit.on(Node.EventType.TOUCH_END, (event: any) => {
+        event?.stopPropagation?.();
+        const from = event?.getStartUILocation?.();
+        const to = event?.getUILocation?.();
+        if (from && to && Math.hypot(to.x - from.x, to.y - from.y) > 7) return;
+        if (group.active && room.current() && !ui.dialogRoot.getChildByName("CropMaturityDialog")) toggle(item);
+      });
+    });
+  }
+  selectGroup("furniture");
 
-  const rows = new Node("HouseDecorChoices");
-  const rowSize = rows.addComponent(UITransform);
-  rowSize.setAnchorPoint(0, 0.5);
-  rowSize.setContentSize(viewportWidth, viewportHeight);
-  rows.setPosition(-viewportWidth / 2, 0);
-  viewport.addChild(rows);
-  const scroll = viewport.addComponent(ScrollView);
-  scroll.content = rows;
-  scroll.horizontal = true;
-  scroll.vertical = false;
-  scroll.inertia = true;
-  scroll.cancelInnerEvents = true;
-
-  let contentWidth = viewportWidth;
-  const empty = label(ui, picker, "还没有适合这里的摆设", 12, 0, 6, 270, SOFT);
-  const cancel = action(room, picker, "HouseDecorLater", -60, -36, 96, "稍后", "neutral", () => finish(false));
-  const apply = action(room, picker, "HouseDecorApply", 60, -36, 96, "应用", "confirm", () => {
-    if (!editing || selection === visibleId(editing)) return;
-    // Spread the complete saved layout so the prototype appearance does not
-    // discard furniture unlocked or placed in earlier betas.
-    const proposal = { ...committed, [editing]: selection };
+  function toggle(item: typeof HOUSE_PROTOTYPE_DECOR[number]) {
+    let slot: HouseEditSlot = item.slot;
+    if (slot === "tabletop") {
+      if (!visibleId("table")) return ui.toast("请先摆放小桌");
+      const socket = HOUSE_TABLE_SLOTS.find(key => committed[key] === item.id)
+        ?? HOUSE_TABLE_SLOTS.find(key => !committed[key]);
+      if (!socket) return ui.toast("桌上已摆满三件，请先收起一件");
+      slot = socket;
+    }
+    if (slot === "display") {
+      if (!visibleId("cabinet")) return ui.toast("请先摆放木架");
+      // An already displayed item always toggles its own socket, including legacy saves.
+      const socket = HOUSE_DISPLAY_SLOTS.find(key => committed[key] === item.id)
+        ?? (["display", "displayLeft", "displayRight"] as const).find(key => !committed[key]);
+      if (!socket) return ui.toast("请先收起一件架上摆件");
+      slot = socket;
+    }
+    const remove = visibleId(slot) === item.id;
+    const proposal = { ...committed };
+    if (remove) {
+      delete proposal[slot];
+      if (slot === "table") for (const key of HOUSE_TABLE_SLOTS) delete proposal[key];
+      if (slot === "cabinet") for (const key of HOUSE_DISPLAY_SLOTS) delete proposal[key];
+    } else {
+      proposal[slot] = item.id;
+    }
     if (!game.setHouseLayout(slotId, proposal)) return;
     committed = normalizeHouseLayout(proposal, owned);
-    finish(true);
-  });
-  let choices: Array<{ id: HouseDecor["id"] | undefined; highlight: Node }> = [];
+    syncScene();
+    if (!remove) placementDust(slot);
+    if (!remove && houseDecorSlotKind(slot) === "tabletop" && game.needsUtilityLesson("house")) {
+      game.finishUtilityLesson("house");
+      ui.toast("桌上最多摆三件，再点同一张卡片可收起");
+    }
+  }
 
   function visibleId(slot: HouseEditSlot) {
     const saved = committed[slot];
     if (saved && HOUSE_PROTOTYPE_DECOR.some(item => item.slot === houseDecorSlotKind(slot) && item.id === saved)) return saved;
-    return HOUSE_DEFAULT_DECOR[slot];
+    // Older layouts stored only the child because supports used to be painted in.
+    if (slot === "table" && HOUSE_TABLE_SLOTS.some(key => committed[key])) return "teaTable";
+    if (slot === "cabinet" && HOUSE_DISPLAY_SLOTS.some(key => committed[key])) return "wallShelf";
+    return undefined;
   }
   function syncScene() {
+    const tabletop = HOUSE_TABLE_SLOTS.filter(key => visibleId(key));
+    tabletop.forEach((key, index) => {
+      const socket = mounts.get(key)!;
+      const x = (index - (tabletop.length - 1) / 2) * 50;
+      if (socket.position.x !== x || socket.position.y !== 15) socket.setPosition(x, 15);
+    });
+    for (const [key, node] of highlights) {
+      const placed = HOUSE_EDIT_SLOTS.some(slot => visibleId(slot) === key);
+      if (node.active !== placed) node.active = placed;
+    }
     for (const slot of HOUSE_EDIT_SLOTS) {
-      const id = editing === slot ? selection : visibleId(slot);
+      const id = visibleId(slot);
+      const fixed = furniture[slot];
+      if (fixed) {
+        if (fixed.active !== !!id) fixed.active = !!id;
+        continue;
+      }
       ensureVisual(slot, id);
       for (const [key, node] of visuals.get(slot)!) {
         if (node.active !== (id === key)) node.active = id === key;
       }
     }
-    for (const { slot, dot, pin, pinX, pinY } of hotspots) {
-      if (dot.active !== !editing) dot.active = !editing;
-      const selected = slot === editing;
-      if (pin.active === selected) continue;
-      Tween.stopAllByTarget(pin);
-      pin.active = selected;
-      pin.setPosition(pinX, pinY);
-      if (selected) {
-        tween(pin).bindNodeState(true).repeatForever(tween<Node>()
-          .to(0.58, { position: new Vec3(pinX, pinY + 3, 0) }, { easing: "sineInOut" })
-          .to(0.58, { position: new Vec3(pinX, pinY, 0) }, { easing: "sineInOut" }))
-          .start();
-      }
+  }
+  function placementDust(slot: HouseEditSlot) {
+    const contact = slot === "table" ? [176, 389, 74] :
+      slot === "chair" ? [176.5, 423, 28] : slot === "rug" ? [176.5, 425, 83] : null;
+    if (!contact) return;
+    const [cx, floor, radius] = contact;
+    for (const dir of [-1, 1]) {
+      const puff = icon(actors, "HouseLandingDust", "houseDecorDust", 31, 23);
+      at(puff, cx + dir * radius, floor - 4);
+      puff.setScale(dir, 1, 1);
+      const fade = puff.addComponent(UIOpacity);
+      const end = new Vec3(puff.position.x + dir * 32, puff.position.y + 13, 0);
+      tween(puff).bindNodeState(true)
+        .to(0.46, { position: end }, { easing: "quadOut", onUpdate: (_, ratio) => {
+          fade.opacity = Math.round(225 * (1 - (ratio ?? 0)));
+        } })
+        .call(() => puff.destroy()).start();
     }
-  }
-  function syncPicker() {
-    if (!editing) return;
-    for (const { id, highlight } of choices) {
-      const selected = id === selection;
-      if (highlight.active !== selected) highlight.active = selected;
-    }
-    const changed = selection !== visibleId(editing);
-    apply.button.interactable = changed;
-    updateLabel(previewHint, changed ? "预览中" : houseDecorSlotKind(editing) === "display" ? ["陈列位 · 左", "陈列位 · 中", "陈列位 · 右"][HOUSE_DISPLAY_SLOTS.indexOf(editing as typeof HOUSE_DISPLAY_SLOTS[number])] : "");
-  }
-  function openEditor(slot: HouseEditSlot) {
-    if (!room.current() || editing === slot) return;
-    editing = slot;
-    selection = visibleId(slot);
-    showPicker();
-    syncScene();
-  }
-  function showPicker() {
-    if (!editing) return;
-    const slot = editing;
-    const items = getHouseDecorChoices(slot, owned, !!visibleId(slot), committed);
-    const selectedIndex = items.findIndex(item => item?.id === selection);
-    overview.active = false;
-    picker.active = true;
-    updateLabel(title, slot === "wall" ? "更换挂画" : slot === "rug" ? "更换地毯" : slot === "tabletop" ? "桌面摆设" : "布置陈列架");
-    setTextButtonLabel(apply.art, houseDecorSlotKind(slot) === "display" ? "摆上架" : "应用");
-
-    const stripWidth = items.length ? (items.length - 1) * cardStep + cardWidth : 0;
-    contentWidth = Math.max(viewportWidth, stripWidth);
-    rowSize.setContentSize(contentWidth, viewportHeight);
-    scroll.enabled = stripWidth > viewportWidth;
-    viewport.active = items.length > 0;
-    rows.removeAllChildren();
-    choices = items.map((item, i) => {
-      const hit = new Node(item ? `HouseDecorChoice_${item.id}` : "HouseDecorChoiceRemove");
-      hit.setPosition((contentWidth - stripWidth) / 2 + cardWidth / 2 + i * cardStep, 0);
-      hit.addComponent(UITransform).setContentSize(cardWidth, 51);
-      icon(hit, "HouseChoiceCard", "houseDecorChoice", 84, 53);
-      const highlight = icon(hit, "HouseChoiceHighlight", "houseDecorChoiceSelected", 84, 53);
-      highlight.active = false;
-      if (item && slot === "rug") {
-        const thumbnail = item.id === "sageRug" ? "houseDecorSageRugThumb" : "houseDecorRugThumb";
-        icon(hit, "HouseRugThumbnail", thumbnail, 48, 19).setPosition(0, 6);
-      } else if (item) artFor(hit, item, slot === "wall" ? 43 : 23, slot === "wall" ? 29 : 24).setPosition(0, 6);
-      else label(ui, hit, "−", 17, 0, 6, 25);
-      label(ui, hit, item?.name || "收起摆设", 10, 0, -15, 79);
-      hit.addComponent(Button);
-      hit.on(Node.EventType.TOUCH_END, (event: any) => {
-        event?.stopPropagation?.();
-        if (!room.current() || editing !== slot) return;
-        selection = item?.id;
-        syncScene();
-        syncPicker();
-      });
-      rows.addChild(hit);
-      return { id: item?.id, highlight };
-    });
-    scroll.stopAutoScroll();
-    rows.setPosition(-viewportWidth / 2, 0);
-    if (scroll.enabled) {
-      const maxOffset = contentWidth - viewportWidth;
-      const selectedOffset = selectedIndex < 0 ? 0 : selectedIndex * cardStep + cardWidth - viewportWidth;
-      scroll.scrollToOffset(new Vec2(Math.min(maxOffset, Math.max(0, selectedOffset)), 0), 0);
-    }
-    empty.node.active = !choices.length;
-    syncPicker();
-  }
-  function finish(saved: boolean) {
-    editing = undefined;
-    selection = undefined;
-    picker.active = false;
-    overview.active = true;
-    updateLabel(idleTip, saved ? "已保存布置" : "布置你的小屋");
-    syncScene();
   }
   syncScene();
   return syncClock;
 }
 
 const WELL_HOIST = {
-  rope: { x: 323, top: 560, width: 26, height: 180, bottom: 738, steps: 12, pullPerStep: 10 },
-  crank: { x: 536, y: 427, width: 166, height: 184, poses: 12 },
-  bucket: { width: 92, height: 98, overlap: 3 },
+  rope: { x: 342, frameX: 350, top: 502, width: 180, height: 282, bottom: 772, steps: 12, pullPerStep: 13 },
+  crank: { x: 550, y: 471, width: 166, height: 184, poses: 12, gripX: 91, gripY: 150 },
+  bucket: { width: 100, height: 124, overlap: 0 },
 } as const;
 
 function mountWell(room: Room, actors: Node) {
@@ -825,8 +896,12 @@ function mountWell(room: Room, actors: Node) {
     return art;
   };
   const line = addArt(actors, "WellRope", "wellRopeFrame0", rope.width, rope.height,
-    roomX(rope.x), roomY(rope.top + rope.height / 2));
-  const pail = addArt(actors, "WellBucketSprite", "wellHoistBucket", bucket.width, bucket.height);
+    roomX(rope.frameX), roomY(rope.top + rope.height / 2));
+  // The moving pose already contains the clipped bucket. Keep its attachment
+  // point for collection feedback and hit testing, without drawing a second rim.
+  const pail = new Node("WellBucketSprite");
+  pail.addComponent(UITransform).setContentSize(w(bucket.width), h(bucket.height));
+  actors.addChild(pail);
   pail.active = false;
   // A pose is the whole original crank, never three independently sampled parts.
   const crankArt = addArt(actors, "WellCrankSprite", "wellCrankPose0", crank.width, crank.height,
@@ -930,7 +1005,7 @@ function mountWell(room: Room, actors: Node) {
   // The crank sprite is at its lower resting pose whenever the cue is shown.
   // These decorative children intentionally have no touch listeners.
   const cue = new Node("WellCrankCue");
-  cue.setPosition(roomX(655), roomY(584));
+  cue.setPosition(roomX(crank.x + crank.gripX), roomY(crank.y + crank.gripY));
   cue.active = false;
   hud.addChild(cue);
   const hand = skin(cue, "WellCrankHand", "barnCowSelectionPointer", 22, 29, 0, 26);
@@ -1004,8 +1079,9 @@ function mountWell(room: Room, actors: Node) {
   function paintPose() {
     const progress = Math.max(0, Math.min(1, travel.position.x));
     const cycle = Math.max(0, Math.min(1, travel.position.y));
+    // Frames 0 and 12 are the same bottom stop; never reverse mid-turn.
     const swing = phase === "raising"
-      ? Math.round((1 - Math.cos(cycle * 2 * Math.PI)) * crank.poses / 2) : 0;
+      ? Math.round(cycle * crank.poses) : 0;
     if (swing !== paintedCrank) {
       ui.applyUiIcon("wellCrankPose" + swing, crankArt);
       paintedCrank = swing;
@@ -1075,8 +1151,8 @@ function mountWell(room: Room, actors: Node) {
     const canCollect = showingRaisedBucket && !collectionPending;
     if (bucketHit.active !== canCollect) bucketHit.active = canCollect;
     if (bucketButton.interactable !== canCollect) bucketButton.interactable = canCollect;
-    const cueX = canCollect ? bucketHit.position.x : roomX(655);
-    const cueY = canCollect ? bucketHit.position.y + 20 : roomY(584);
+    const cueX = canCollect ? bucketHit.position.x : roomX(crank.x + crank.gripX);
+    const cueY = canCollect ? bucketHit.position.y + 20 : roomY(crank.y + crank.gripY);
     if (cue.position.x !== cueX || cue.position.y !== cueY) cue.setPosition(cueX, cueY);
     syncCrankCue(inputAllowed() && (phase === "lowered" || canCollect));
     const canSpeed = filling && phase === "lowered";

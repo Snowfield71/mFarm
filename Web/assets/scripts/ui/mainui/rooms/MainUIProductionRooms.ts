@@ -26,7 +26,7 @@ import {
   ItemCategory,
   ItemDef,
 } from "../../../config/ItemConfig";
-import { fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
+import { setImageProgress, fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
 import {
   ENFORCE_FARM_SEASON_RESTRICTION,
   getSeasonInfo,
@@ -240,20 +240,7 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
 
 
 export function drawProductionSceneProgress(root: Node, ratio: number) {
-  fillRoundRect(root, 210, 12, 6, new Color(185, 127, 73, 105));
-  const width = Math.max(0, Math.min(206, 206 * ratio));
-  let fill = root.getChildByName("Fill");
-  if (!fill) {
-    fill = new Node("Fill");
-    root.addChild(fill);
-  }
-  fill.active = width > 0;
-  if (!fill.active) return;
-  const transform =
-    fill.getComponent(UITransform) || fill.addComponent(UITransform);
-  transform.setContentSize(width, 8);
-  fill.setPosition(-103 + width / 2, 0);
-  fillRoundRect(fill, width, 8, 4, new Color(255, 194, 60, 255));
+  setImageProgress(root, 210, 12, ratio);
 }
 
 
@@ -848,13 +835,6 @@ export function updateBeehiveCardDynamicContent(
 
 
 export function drawFlowerHouseCardProgress(progress: Node, production: any) {
-  fillRoundRect(progress, 50, 7, 4, new Color(190, 135, 80, 115));
-  let fill = progress.getChildByName("Fill");
-  if (!fill) {
-    fill = new Node("Fill");
-    fill.addComponent(UITransform);
-    progress.addChild(fill);
-  }
   const ratio = !production
     ? 0
     : production.ready
@@ -863,18 +843,7 @@ export function drawFlowerHouseCardProgress(progress: Node, production: any) {
           0,
           Math.min(1, 1 - production.remaining / production.duration),
         );
-  const width = 48 * ratio;
-  fill.active = width > 0;
-  if (!fill.active) return;
-  fill.getComponent(UITransform)!.setContentSize(width, 5);
-  fill.setPosition(-24 + width / 2, 0);
-  fillRoundRect(
-    fill,
-    width,
-    5,
-    3,
-    production.ready ? new Color(255, 166, 43) : new Color(255, 190, 56),
-  );
+  setImageProgress(progress, 50, 7, ratio);
 }
 
 

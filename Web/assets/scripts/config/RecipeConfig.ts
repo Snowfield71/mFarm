@@ -3,6 +3,31 @@
  * 基于 docs/items-and-recipes.md 第三部分
  */
 
+import type { ItemDef } from "./ItemConfig";
+
+// 逐层核算成本：外购材料用进价，自产原料用直接出售价值，多产物按份分摊。
+export function buildDeliveryOffers(items: Record<string, ItemDef>) {
+  const offers = new Map<string, { price: number; level: number }>();
+  const recipes = new Map(Object.keys(RECIPE_DB).map(id => RECIPE_DB[id]).map(r => [r.product.itemId, r] as const));
+  const visiting = new Set<string>();
+  function value(id: string): number {
+    const known = offers.get(id);
+    if (known) return known.price;
+    const recipe = recipes.get(id);
+    const item = items[id];
+    if (!recipe) return Math.max(item.sellPrice, item.buyPrice ?? 0);
+    if (visiting.has(id)) throw new Error("Circular recipe: " + id);
+    visiting.add(id);
+    const cost = recipe.materials.reduce((n, m) => n + value(m.itemId) * m.count, recipe.cost);
+    visiting.delete(id);
+    const price = Math.max(item.sellPrice + 1, Math.ceil(cost * 1.15 / recipe.product.count));
+    offers.set(id, { price, level: recipe.requiredLevel });
+    return price;
+  }
+  recipes.forEach((_, id) => value(id));
+  return offers;
+}
+
 export interface RecipeIngredient {
   itemId: string;
   count: number;
@@ -54,6 +79,17 @@ export const RECIPE_DB: Record<string, RecipeDef> = {
     cost: 22,
     exp: 11,
     requiredLevel: 3,
+    tier: 1,
+  },
+  R007: {
+    id: "R007",
+    name: "甜菜制糖",
+    materials: [{ itemId: "beetroot", count: 2 }],
+    product: { itemId: "sugar", count: 2 },
+    craftTime: 15,
+    cost: 20,
+    exp: 12,
+    requiredLevel: 5,
     tier: 1,
   },
   R006: {
@@ -158,7 +194,7 @@ export const RECIPE_DB: Record<string, RecipeDef> = {
     craftTime: 22,
     cost: 48,
     exp: 24,
-    requiredLevel: 13,
+    requiredLevel: 15,
     tier: 2,
   },
   R016: {
@@ -515,7 +551,7 @@ export const RECIPE_DB: Record<string, RecipeDef> = {
     craftTime: 78,
     cost: 130,
     exp: 74,
-    requiredLevel: 21,
+    requiredLevel: 22,
     tier: 4,
   },
   R052: {
@@ -620,15 +656,33 @@ export const RECIPE_DB: Record<string, RecipeDef> = {
     craftTime: 65,
     cost: 115,
     exp: 62,
-    requiredLevel: 12,
+    requiredLevel: 13,
     tier: 4,
+  },
+  R059: {
+    id: "R059", name: "煎蛋",
+    materials: [{ itemId: "egg", count: 1 }],
+    product: { itemId: "friedEgg", count: 1 },
+    craftTime: 12, cost: 8, exp: 6, requiredLevel: 6, tier: 1,
+  },
+  R060: {
+    id: "R060", name: "鸡蛋三明治",
+    materials: [{ itemId: "egg", count: 2 }, { itemId: "bread", count: 1 }],
+    product: { itemId: "eggSandwich", count: 1 },
+    craftTime: 24, cost: 18, exp: 13, requiredLevel: 8, tier: 2,
+  },
+  R061: {
+    id: "R061", name: "蛋挞",
+    materials: [{ itemId: "egg", count: 3 }, { itemId: "flour", count: 1 }, { itemId: "milk", count: 1 }],
+    product: { itemId: "eggTart", count: 1 },
+    craftTime: 35, cost: 25, exp: 19, requiredLevel: 10, tier: 2,
   },
 };
 
 function recipeValues(): RecipeDef[] {
   const result: RecipeDef[] = [];
   for (const id in RECIPE_DB) {
-    if (Object.prototype.hasOwnProperty.call(RECIPE_DB, id))
+    if (id !== "R005" && Object.prototype.hasOwnProperty.call(RECIPE_DB, id))
       result.push(RECIPE_DB[id]);
   }
   return result;
@@ -653,4 +707,23 @@ export function getRecipesByLevel(level: number): RecipeDef[] {
 /** 获取配方 */
 export function getRecipe(id: string): RecipeDef | undefined {
   return RECIPE_DB[id];
+}
+
+// Stable order matches the seven exterior frames. R005 is read-only for legacy
+// jobs and historical delivery valuation; new honey comes from the hive.
+export const WORKSHOPS = [
+  { name: "风车磨坊", price: 0, verb: "研磨", ids: [1,6,16] },
+  { name: "麦香烘坊", price: 120, verb: "烘焙", ids: [10,11,13,14,29,33,47] },
+  { name: "乳品工坊", price: 100, verb: "搅制", ids: [2,31] },
+  { name: "甜品小屋", price: 160, verb: "烘烤", ids: [12,20,21,22,24,26,30,56,61] },
+  { name: "田园厨房", price: 80, verb: "烹饪", ids: [4,17,40,41,42,45,46,48,49,50,51,52,53,54,59,60] },
+  { name: "果酱工坊", price: 60, verb: "熬制", ids: [3,7,27,55,57] },
+  { name: "鲜饮小屋", price: 200, verb: "调制", ids: [43,44,58] },
+].map((spec, index) => {
+  const recipes = getAllRecipes().filter(recipe => spec.ids.indexOf(Number(recipe.id.slice(1))) >= 0);
+  return { ...spec, index, recipes, level: recipes[0].requiredLevel };
+});
+
+export function workshopFor(id: string) {
+  return WORKSHOPS.find(shop => shop.recipes.some(recipe => recipe.id === id));
 }

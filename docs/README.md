@@ -2,6 +2,9 @@
 
 ## 产品与玩法
 
+- [世界地图与场景进度](world-checklist.md)
+
+- [本地可玩性、资源整理与微信小游戏发布清单](launch-checklist.md)
 - [游戏设计](game-design.md)
 - [物品与配方](items-and-recipes.md)
 - [季节系统](season-system.md)

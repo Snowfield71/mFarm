@@ -12,4 +12,6 @@
 
 `ui/interior/pasture_rooms_master.png` 是八间室内背景的 4 × 2 对齐母图，按同名 JSON 的 752 × 1359 固定格裁回运行时 PNG。标题与右上角 × 由客户端叠加，不画到母图中；水井前沿等遮挡层单独维护。
 
+卡通版源图在 `ui/interior/cartoon/`。从项目根执行 `pwsh -File scripts/pack-cartoon-rooms.ps1`，在 `artifacts/room-live/` 生成对齐母图和 `packed/`（相对运行时 `ui/farm/` 的路径）。脚本沿用现有图集未更改的帧；原始概念图的第二排顺序与母图不同，以 JSON 映射为准。
+
 修改已入图集的作物源稿后，按 `CropStageAtlasConfig.ts` 的页、行同步更新对应运行时图集；仅修改源稿不会改变游戏画面。未进入图集的作物仍从运行时单作物阶段图读取。

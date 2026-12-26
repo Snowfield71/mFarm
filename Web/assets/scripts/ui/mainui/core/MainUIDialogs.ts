@@ -1,4 +1,4 @@
-import { Button, Color, EditBox, Label, LabelOutline, Node, UITransform, Vec3, tween, view } from 'cc';
+import { BlockInputEvents, Button, Color, EditBox, Label, LabelOutline, Node, UITransform, Vec3, tween, view } from 'cc';
 import { Design } from '../../../config/GameConfig';
 import { GameManager } from '../../../core/GameManager';
 import { InventorySystem } from '../../../systems/InventorySystem';
@@ -21,6 +21,11 @@ export function openSellDialog(ui: any, slotIndex: number) {
         return;
     }
     const count = slot.count;
+    const gm = GameManager.getInstance();
+    const tutorialSale = itemId === 'wheat' && gm.guideStep?.action === 'sell';
+    const day = gm.marketDay();
+    const percent = gm.marketOffers(day)[itemId] || 0;
+    const quote = (n: number) => gm.saleQuote(itemId, n, day);
     if (count <= 0) {
         ui.toast('物品数量不足');
         return;
@@ -37,6 +42,7 @@ export function openSellDialog(ui: any, slotIndex: number) {
     ui.dialogRoot.addChild(mask);
 
     const dialog = new Node('SellDialog');
+    if (tutorialSale) dialog.name = 'GuideWheatSale';
     dialog.addComponent(UITransform).setContentSize(300, 224);
     ui.dialogRoot.addChild(dialog);
     const background = new Node('SellDialogBackground');
@@ -67,18 +73,22 @@ export function openSellDialog(ui: any, slotIndex: number) {
     const owned = ui.makeLabel(`持有数量：${count}`, 12, new Color(92, 104, 82), false, 43, 51, 150, 18);
     owned.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
     dialog.addChild(owned);
-    const unitPrice = ui.makeLabel(`单价：${def.sellPrice} 金币`, 12, new Color(92, 104, 82), false, 43, 28, 150, 18);
+    const hasPremium = inv.premiumShare(itemId, count) > 0;
+    const priceLine = percent ? "今日 +" + percent + "%" + (hasPremium ? " · 含品质溢价" : "")
+        : hasPremium ? "含品质溢价" : "单价：" + def.sellPrice + " 金币";
+    const unitPrice = ui.makeLabel(priceLine, 12, new Color(92, 104, 82), false, 43, 28, 150, 18);
     unitPrice.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
     dialog.addChild(unitPrice);
 
     let selected = 1;
+    let displayed = quote(1);
     let amountInput: EditBox;
     let totalLabel: Label;
     let quantityLabel: Label | null = null;
     let syncingInput = false;
 
     const setQuantity = (next: number) => {
-        selected = Math.max(1, Math.min(count, Math.floor(next || 1)));
+        selected = tutorialSale ? 1 : Math.max(1, Math.min(count, Math.floor(next || 1)));
         const text = selected.toString();
         if (quantityLabel) quantityLabel.string = text;
         if (amountInput.string !== text) {
@@ -86,10 +96,12 @@ export function openSellDialog(ui: any, slotIndex: number) {
             amountInput.string = text;
             syncingInput = false;
         }
-        totalLabel.string = `合计 ${selected * def.sellPrice} 金`;
+        displayed = quote(selected);
+        totalLabel.string = `合计 ${displayed} 金`;
     };
 
     const makeStepper = (name: string, image: string | undefined, x: number, artSize: number, hitWidth: number, onTap: () => void) => {
+        if (tutorialSale) return;
         const art = new Node(`${name}Art`);
         art.setPosition(x, -9);
         if (image) {
@@ -147,8 +159,13 @@ export function openSellDialog(ui: any, slotIndex: number) {
 
     makeStepper('Plus', 'btnSellPlus', 11, 42, 36, () => setQuantity(selected + 1));
     makeStepper('Max', undefined, 71, 60, 54, () => setQuantity(count));
+    if (tutorialSale) {
+        inputNode.active = false;
+        dialog.addChild(ui.makeLabel('出售 1 份小麦，其余留给面粉', 14,
+            new Color(92, 104, 82), true, 0, -9, 252, 30));
+    }
 
-    const total = ui.makeLabel(`合计 ${def.sellPrice} 金`, 16, new Color(210, 142, 21), true, 0, -48, 220, 24);
+    const total = ui.makeLabel(`合计 ${displayed} 金`, 16, new Color(210, 142, 21), true, 0, -48, 220, 24);
     const totalOutline = total.addComponent(LabelOutline);
     totalOutline.color = new Color(255, 242, 188, 255);
     totalOutline.width = 1.5;
@@ -175,15 +192,14 @@ export function openSellDialog(ui: any, slotIndex: number) {
     };
     makeImageAction('Cancel', 'neutral', '取消', -52, () => { ui.dialogRoot.active = false; });
     makeImageAction('Sell', 'confirm', '出售', 52, () => {
-        const finalCount = Math.max(1, Math.min(count, Number(amountInput.string || selected)));
-        let awardedGold = 0;
-        if (!InventorySystem.getInstance().sellSlotItem(slotIndex, finalCount, gold => {
-            awardedGold = GameManager.getInstance().applySaleGold(gold);
-        })) {
-            ui.toast('出售失败');
+        if (!ui.dialogRoot.active || !dialog.isValid || dialog.parent !== ui.dialogRoot) return;
+        const awardedGold = inv.slots[slotIndex] === slot
+            ? gm.sellQuotedSlot(slotIndex, itemId, selected, day, displayed) : 0;
+        ui.dialogRoot.active = false;
+        if (!awardedGold) {
+            ui.toast('行情或库存已变化，请重新确认');
             return;
         }
-        ui.dialogRoot.active = false;
         showSellResultToast(ui, `出售成功，获得 ${awardedGold} 金`);
     });
 
@@ -253,7 +269,7 @@ function formatToastText(text: string): {
     };
 }
 
-function showStyledToast(ui: any, text: string, name = 'Toast', holdDuration = 0.9) {
+export function showStyledToast(ui: any, text: string, name = 'Toast', holdDuration = 0.9) {
     const vs = view.getVisibleSize();
     const targetY = vs.height * 0.39 - 30;
     const toastWidth = 286;
@@ -344,6 +360,7 @@ export type DialogButtonOptions = {
     cb: () => void;
     skin?: DialogButtonSkin;
     buttonY?: number;
+    requireChoice?: boolean;
     image?: string;
     icon?: string;
     imageWidth?: number;
@@ -376,7 +393,8 @@ export function showDialog(ui: any, title: string, message: string | (() => stri
         }
         ui.dialogRoot.active = false;
     };
-    blocker.addComponent(Button).node.on(Node.EventType.TOUCH_END, dismiss);
+    if (buttons.some(button => button.requireChoice)) blocker.addComponent(BlockInputEvents);
+    else blocker.addComponent(Button).node.on(Node.EventType.TOUCH_END, dismiss);
     ui.dialogRoot.addChild(blocker);
 
     dialog = new Node(preserveExisting ? 'DialogOverlay' : 'Dialog');
@@ -393,9 +411,15 @@ export function showDialog(ui: any, title: string, message: string | (() => stri
     dialogTitleOutline.width = 2;
     dialog.addChild(dialogTitle);
     const resolveMessage = () => typeof message === 'function' ? message() : message;
-    const msg = ui.makeLabel(resolveMessage(), 13, new Color(92, 104, 82), false, 0, 9, 230, 60);
+    const bodyWidth = 230, bodyHeight = 66;
+    const msg = ui.makeLabel(resolveMessage(), 13, new Color(92, 104, 82), false, 0, 9, bodyWidth, bodyHeight);
     msg.name = 'DialogMessage';
-    msg.getComponent(Label)!.lineHeight = 21;
+    const body = msg.getComponent(Label)!;
+    body.lineHeight = 21;
+    body.overflow = Label.Overflow.SHRINK;
+    body.enableWrapText = true;
+    // Restore the box after switching away from the default auto-sized label.
+    msg.getComponent(UITransform)!.setContentSize(bodyWidth, bodyHeight);
     dialog.addChild(msg);
     if (typeof message === 'function') {
         const refreshMessage = () => {
@@ -403,7 +427,7 @@ export function showDialog(ui: any, title: string, message: string | (() => stri
                 ui.unschedule(refreshMessage);
                 return;
             }
-            msg.getComponent(Label)!.string = resolveMessage();
+            body.string = resolveMessage();
         };
         ui.schedule(refreshMessage, 0.16);
     }
@@ -430,7 +454,7 @@ export function showDialog(ui: any, title: string, message: string | (() => stri
             const artWidth = button.skin ? width : button.imageWidth ?? 80;
             const artHeight = button.imageHeight ?? (button.skin ? 50 : 80);
             const artX = x + (button.imageOffsetX ?? 0);
-            const artY = button.buttonY ?? -65;
+            const artY = button.buttonY ?? (isSkinPair ? -51 : -65);
             art.addComponent(UITransform).setContentSize(artWidth, artHeight);
             art.setPosition(artX, artY);
             if (image) ui.applyUiIcon(image, art);

@@ -107,6 +107,136 @@ export function compareCatalogItems(a: ItemDef, b: ItemDef): number {
 }
 
 
+// Only panel entry starts a reveal. Refreshes and page turns keep the same overlay.
+export function showCatalogDiscoveries(ui: any) {
+  const gm = GameManager.getInstance();
+  const panel: Node = ui.panels.quest;
+  if (panel.getChildByName("CatalogReveal") || !gm.catalogPending.length) return;
+  const ids = gm.catalogPending.slice();
+  if (gm.guideStep?.action === "catalog") {
+    for (const id of ["wheat","flour"]) {
+      const index = ids.indexOf(id);
+      if (index >= 0) ids.unshift(...ids.splice(index,1));
+    }
+  }
+  const overlay = new Node("CatalogReveal");
+  const {width,height} = view.getVisibleSize();
+  // The book sits below the HUD. The dimmer and its touch rect belong at screen center.
+  overlay.setPosition(-panel.position.x,-panel.position.y);
+  overlay.addComponent(UITransform).setContentSize(width,height);
+  // Keep the live book intact, without its old title, counters or icons behind the reveal.
+  const body = panel.getChildByName("Body");
+  if (body) body.active = false;
+  drawPanelImageBackground(ui,overlay,"catalogBg","RevealBackground");
+  const dim = new Node("RevealShade");
+  overlay.addChild(dim);
+  const shade = dim.addComponent(Graphics);
+  shade.fillColor = new Color(28,15,6,187);
+  shade.rect(-width/2,-height/2,width,height);
+  shade.fill();
+  panel.addChild(overlay);
+  const cream = new Color(255,244,199);
+  overlay.addChild(ui.makeLabel("图鉴新收录",24,cream,true,0,222,300,40));
+  const hint = ui.makeLabel("",15,cream,true,0,-199,310,40);
+  hint.name = "ContinueDiscoveries";
+  overlay.addChild(hint);
+  const skip = ui.makeLabel("全部已读",14,cream,true,0,-241,142,40);
+  skip.name = "ReadAllDiscoveries";
+  overlay.addChild(skip);
+  // Button consumes TOUCH_END. Its own click event does not rely on bubbling.
+  hint.addComponent(Button).node.on(Button.EventType.CLICK,()=>advance(false));
+  skip.addComponent(Button).node.on(Button.EventType.CLICK,()=>advance(true));
+  let queued: boolean | undefined;
+  let closed = false;
+  let group: Node;
+  let batch: string[];
+  let ready = false;
+  function present() {
+    ready = false;
+    batch = ids.splice(0,4);
+    skip.active = ids.length > 0;
+    const twoRows = batch.length > 2;
+    group = new Node("NewCards");
+    overlay.addChild(group);
+    const single = batch.length === 1;
+    const w = single ? 156 : 108;
+    const h = w*4/3;
+    batch.forEach((id,i) => {
+      const card = new Node("NewCard_"+id);
+      group.addChild(card);
+      card.addComponent(UITransform).setContentSize(w,h);
+      card.setPosition(single || (batch.length===3 && i===2) ? 0 : i%2 ? 64 : -64,
+        !twoRows ? 0 : i<2 ? 80 : -80);
+      ui.applyUiIcon("catalogUnlockCard",card);
+      const icon = ui.createItemIcon(id,Math.round(w*.68),true);
+      icon.setPosition(0,h*.15);
+      card.addChild(icon);
+      const name = ui.makeLabel(ui.itemName(id),single?21:15,new Color(88,45,24),true,0,-h*.335,w*.82,h*.17);
+      const label = name.getComponent(Label)!;
+      label.enableWrapText = false;
+      label.overflow = Label.Overflow.SHRINK;
+      card.addChild(name);
+      const opacity = card.addComponent(UIOpacity);
+      opacity.opacity = 0;
+      tween(opacity).delay(i*.14).to(.24,{opacity:255},{easing:"quadOut"})
+        .call(()=>{
+          if (closed || i !== batch.length-1) return;
+          ready = true;
+          if (queued !== undefined) {
+            const all = queued;
+            queued = undefined;
+            advance(all);
+          }
+        }).start();
+    });
+    // Four clusters for the whole layout, not four more on every card.
+    const edgeX = single ? 92 : 132, edgeY = twoRows ? 162 : h/2+10;
+    for (let k=0;k<4;k++) {
+      const stars = new Node("Stars"+k);
+      stars.addComponent(UITransform).setContentSize(40,40);
+      const sx = (k%2?1:-1)*(batch.length===3 && k>=2 ? 68 : edgeX);
+      stars.setPosition(sx,(k<2?1:-1)*edgeY);
+      group.addChild(stars);
+      ui.applyUiIcon("catalogStars"+k,stars);
+      const light = stars.addComponent(UIOpacity);
+      light.opacity = 0;
+      const period = .63 + k*.08;
+      tween(stars).bindNodeState(true).delay(.14*(batch.length-1)+.18+k*.11)
+        .repeatForever(tween<Node>()
+          .to(period,{}, {onUpdate:(_,r)=>{light.opacity=Math.round(255*r);}})
+          .to(period,{}, {onUpdate:(_,r)=>{light.opacity=Math.round(255*(1-r));}})
+        ).start();
+    }
+    hint.getComponent(Label)!.string = ids.length ? "点击继续查看　还有 "+ids.length+" 件" : "点击继续";
+  }
+  function advance(all: boolean) {
+    if (closed || !overlay.isValid) return;
+    if (!ready) {
+      // A tap during the staggered entrance advances once, not once per tap.
+      if (queued === undefined) queued = all;
+      return;
+    }
+    ready = false;
+    // Only acknowledge the snapshot shown on entry, not items earned meanwhile.
+    gm.acknowledgeCatalog(all ? batch.concat(ids) : batch);
+    group.active = false;
+    if (!all && ids.length) {
+      group.removeFromParent();
+      group.destroy();
+      present();
+    } else {
+      closed = true;
+      const current = panel.getChildByName("Body");
+      if (current) current.active = true;
+      overlay.active = false;
+      overlay.removeFromParent();
+      overlay.destroy();
+    }
+  }
+  overlay.addComponent(Button).node.on(Button.EventType.CLICK,()=>advance(false));
+  present();
+}
+
 export function renderQuestPanel(ui: any, _enterDirection = 0) {
   const panel = ui.panels.quest!;
   const body = ui.clearPanelBody(panel);
@@ -160,6 +290,11 @@ export function renderQuestPanel(ui: any, _enterDirection = 0) {
   ui.catalogRenderedPage = ui.catalogPage;
   createCatalogCloseHitArea(ui, panel, body);
   createCatalogPageTurnHitArea(ui, body, ui.catalogPage, pageCount);
+  const reveal = panel.getChildByName("CatalogReveal");
+  if (reveal) {
+    body.active = false;
+    reveal.setSiblingIndex(panel.children.length-1);
+  }
 }
 
 
@@ -324,10 +459,73 @@ export function drawCatalogPrevArrow(body: Node): Node {
 }
 
 
+// 192-high dialog, 50-high button: keep 20 px below the hit area.
+const CATALOG_ACTION_Y = -51;
+const catalogLevels = new WeakMap<Node, () => void>();
+export function refreshCatalogLevel(ui: any) {
+  const body: Node | undefined = ui.panels.quest?.getChildByName("Body");
+  body?.children.forEach(card => catalogLevels.get(card)?.());
+}
+
+const updateHint = new WeakMap<Node, () => void>();
+
+export function refreshCatalogHints(ui: any) {
+  const panel = ui.panels.quest;
+  if (!panel?.active) return;
+  const body: Node | undefined = panel.getChildByName("Body");
+  body?.children.forEach(card => updateHint.get(card)?.());
+}
+
+// Decoration only: the full card remains the touch target.
+function mountCatalogHint(card: Node, gm: GameManager, id: string) {
+  const hint = new Node("GrowthHint");
+  hint.setPosition(36, 53);
+  hint.addComponent(UITransform).setContentSize(20, 20);
+  card.addChild(hint);
+  const g = hint.addComponent(Graphics);
+  let previous: boolean | undefined;
+  const refresh = () => {
+    const info = gm.facilityInfo(id);
+    const ready = !!info?.placed && info.level < 5 && gm.gold >= info.cost &&
+      InventorySystem.getInstance().hasItems(info.material, info.amount);
+    if (previous === ready) return;
+    previous = ready;
+    g.clear();
+    const ink = ready ? new Color(56, 100, 44) : new Color(168, 96, 33);
+    g.fillColor = ready ? new Color(132, 187, 57) : new Color(255, 241, 191);
+    g.strokeColor = ink;
+    g.lineWidth = 1.5;
+    g.circle(0, 0, 9);
+    g.fill();
+    g.circle(0, 0, 9);
+    g.stroke();
+    if (ready) {
+      g.strokeColor = Color.WHITE;
+      g.lineWidth = 2.3;
+      g.moveTo(-4, 0);
+      g.lineTo(0, 4);
+      g.lineTo(4, 0);
+      g.moveTo(0, 4);
+      g.lineTo(0, -5);
+      g.stroke();
+    } else {
+      g.fillColor = ink;
+      g.circle(0, 3.6, 1.25);
+      g.fill();
+      g.rect(-1, -4.5, 2, 6);
+      g.fill();
+    }
+  };
+  refresh();
+  if (gm.facilityInfo(id)) updateHint.set(card, refresh);
+  return refresh;
+}
+
 export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node {
   const discovered = gm.hasDiscoveredItem(item.id);
-  const displayUnlockLevel = ui.catalogLevel(item);
-  const levelUnlocked = displayUnlockLevel <= gm.playerLevel;
+  const displayUnlockLevel = item.unlockLevel;
+  // An item earned early is already discovered, regardless of shop level.
+  const levelUnlocked = discovered || displayUnlockLevel <= gm.playerLevel;
   const card = new Node(`CatalogCard_${item.id}`);
   card.addComponent(UITransform).setContentSize(100, 132);
 
@@ -356,6 +554,8 @@ export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node
     24,
   );
   const nameLabel = name.getComponent(Label)!;
+  nameLabel.enableWrapText = false;
+  nameLabel.overflow = Label.Overflow.SHRINK;
   nameLabel.horizontalAlign = Label.HorizontalAlign.CENTER;
   nameLabel.verticalAlign = Label.VerticalAlign.CENTER;
   nameLabel.lineHeight = 18;
@@ -367,8 +567,8 @@ export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node
     lock.addComponent(UITransform).setContentSize(lockFrame.w, lockFrame.h);
     lock.setPosition(lockFrame.x, lockFrame.y);
     fillRoundRect(lock, lockFrame.w, lockFrame.h, 9, new Color(80, 68, 54, 38));
-    if (!levelUnlocked) {
-      lock.addChild(
+    {
+      const badge =
         ui.makeLabel(
           `Lv.${displayUnlockLevel}`,
           11,
@@ -378,12 +578,82 @@ export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node
           0,
           46,
           16,
-        ),
-      );
+        );
+      badge.active = !levelUnlocked;
+      lock.addChild(badge);
+      catalogLevels.set(card, () => {
+        const locked = displayUnlockLevel > gm.playerLevel;
+        if (badge.active === locked) return;
+        badge.active = locked;
+        icon.getComponent(UIOpacity)!.opacity = locked ? 72 : 120;
+      });
     }
     card.addChild(lock);
   }
 
+  // Collectible records and shared building upgrades live on the existing card.
+  const crop = item.category === ItemCategory.CROP && !item.isCrop &&
+    getPlantableCrops().some(seed => seed.cropId === item.id);
+  const facility = gm.facilityInfo(item.id);
+  if (discovered && (crop || facility || item.bagAction)) {
+    const refresh = mountCatalogHint(card, gm, item.id);
+    card.addComponent(Button).node.on(Node.EventType.TOUCH_END, () => {
+      const close = { text: "知道了", buttonY: CATALOG_ACTION_Y, skin: "neutral", cb: () => {} };
+      const info = gm.facilityInfo(item.id);
+      if (info) {
+        const title = item.name + " Lv." + info.level;
+        if (!info.placed || info.level >= 5) {
+          ui.showDialog(title, "同类建筑共享增产 " + info.bonus + "%\n" +
+            (info.level >= 5 ? "已满级" : "先到牧场放置该建筑"), [close]);
+          return;
+        }
+        const material = ui.itemName(info.material);
+        const owned = InventorySystem.getInstance().getItemCount(info.material);
+        ui.showDialog(title, "同类增产 " + info.bonus + "% → " + (info.bonus + 5) +
+          "%\n" + info.cost + " 金币 · " + material + " " + owned + "/" + info.amount, [
+          { text: "取消", buttonY: CATALOG_ACTION_Y, skin: "neutral", cb: () => {} },
+          { text: "升级", buttonY: CATALOG_ACTION_Y, skin: "confirm", cb: () => {
+            if (!gm.upgradeFacility(item.id, info.level)) {
+              ui.toast("请检查金币、背包材料和建筑状态");
+              return;
+            }
+            if (card.isValid) refresh();
+            ui.toast(item.name + "已升至 Lv." + (info.level + 1));
+          } },
+        ]);
+      } else if (crop) {
+        const rec = gm.cropRecord(item.id);
+        const market = () => {
+          const offers = gm.marketOffers();
+          const text = Object.keys(offers).map(id => ui.itemName(id) + " +" + offers[id] + "%");
+          ui.showDialog("今日行情 · 直卖", text.slice(0, 2).join("　") + "\n" + (text[2] || "") + "　零点更新", [close]);
+        };
+        ui.showDialog(item.name + " · " + rec.title,
+          "收获 " + rec.count + (rec.next ? "/" + rec.next : " · 满级") + "　最高 " + rec.best +
+          "\n当季和熟练度提高优质率", [close,
+          { text: "今日行情", buttonY: CATALOG_ACTION_Y, skin: "confirm", cb: market },
+        ]);
+      } else {
+        const seal = gm.sealInfo(item.id);
+        if (!seal) return;
+        const rate = item.id === "jade" ? "0.01%" : item.id === "mysteryBox" ? "0.1%" : "0.5%";
+        const collect = () => {
+          ui.showDialog(seal.name + " · " + gm.sealCount + "/3",
+            "消耗1个" + item.name + "，永久收藏\n集齐三枚解锁「奇珍鉴赏家」", [
+              { text: "取消", buttonY: CATALOG_ACTION_Y, skin: "neutral", cb: () => {} },
+              { text: "确认兑换", buttonY: CATALOG_ACTION_Y, skin: "confirm", cb: () => {
+                ui.toast(gm.exchangeSeal(item.id) ? "已收藏" + seal.name : "已收藏或背包数量不足");
+              } },
+            ]);
+        };
+        const action = { text: "兑换印记", buttonY: CATALOG_ACTION_Y, skin: "confirm", cb: collect };
+        ui.showDialog(item.name + " · 掉落 " + gm.dropCount(item.id) + " 次",
+          "农田每180秒基础概率 " + rate + "\n背包可" + item.bagAction + " · " +
+          (seal.owned ? seal.name + "已收藏" : "印记 " + gm.sealCount + "/3"),
+          seal.owned ? [close] : [close, action]);
+      }
+    });
+  }
   return card;
 }
 
@@ -418,8 +688,7 @@ export function drawCatalogProgress(
     track,
     trackW,
     ratio,
-    new Color(154, 104, 80, 230),
-    new Color(255, 203, 79, 255),
+    "gold",
   );
   body.addChild(track);
   const previousWasHome = previousPageIndex === 0;

@@ -1,5 +1,5 @@
 import { _decorator, Component } from 'cc';
-import { GameValues } from '../config/GameConfig';
+import { DEV_FARM, GameValues } from '../config/GameConfig';
 import { getItem, getPlantableCrops, ItemCategory } from '../config/ItemConfig';
 import { EventManager } from '../core/EventManager';
 import { Logger } from '../utils/Logger';
@@ -22,6 +22,38 @@ export interface InventorySlotSwap {
 export class InventorySystem extends Component {
     private static instance: InventorySystem;
     slots: InventorySlot[] = [];
+    // Price premium is pooled across the bag and warehouse for each crop.
+    // Transfer preserves it; spending or selling retires the proportional share.
+    private premiums: Record<string, number> = {};
+
+    loadPremiums(values: Record<string, number> = {}) {
+        this.premiums = {};
+        for (const id of Object.keys(values)) {
+            const total = this.getItemCount(id) + (this.warehouseStock.get(id) || 0);
+            const cap = 2 * total * (getItem(id)?.sellPrice || 0);
+            if (Number.isSafeInteger(values[id]) && values[id] > 0 && cap > 0)
+                this.premiums[id] = Math.min(cap, values[id]);
+        }
+    }
+
+    exportPremiums() { return { ...this.premiums }; }
+
+    addPremium(id: string, value: number) {
+        this.premiums[id] = (this.premiums[id] || 0) + value;
+    }
+
+    premiumShare(id: string, count: number) {
+        if (!this.premiums[id]) return 0;
+        const total = this.getItemCount(id) + (this.warehouseStock.get(id) || 0);
+        return total > 0 ? Math.round(this.premiums[id] * Math.min(count, total) / total) : 0;
+    }
+
+    private retirePremium(id: string, count: number) {
+        if (!this.premiums[id]) return;
+        this.premiums[id] -= this.premiumShare(id, count);
+        if (!this.premiums[id]) delete this.premiums[id];
+    }
+
     private warehouseStock = new Map<string, number>();
 
     canWarehouseItem(itemId: string): boolean {
@@ -46,7 +78,7 @@ export class InventorySystem extends Component {
         const total = (this.warehouseStock.get(itemId) || 0) + count;
         if (!Number.isSafeInteger(total)) return false;
         return this.runBatch(() => {
-            if (!this.removeItem(itemId, count)) return false;
+            if (!this.removeItem(itemId, count, true)) return false;
             this.warehouseStock.set(itemId, total);
             return true;
         });
@@ -86,7 +118,7 @@ export class InventorySystem extends Component {
     onLoad() { InventorySystem.instance = this; }
 
     start() {
-        this.initSlots();
+        if (DEV_FARM) this.initSlots();
     }
 
     private initSlots() {
@@ -96,19 +128,17 @@ export class InventorySystem extends Component {
     }
 
     loadFromSave(slots: InventorySlot[] = []) {
-        this.slots = slots
-            .map(source => ({
-                ...source,
-                itemId: source?.itemId?.startsWith('offSeasonSeed')
-                    ? `seed${source.itemId.slice('offSeasonSeed'.length)}`
-                    : source?.itemId,
-            }))
-            .filter(source => source?.itemId && source.count > 0 && !!getItem(source.itemId))
-            .map(source => ({
-                itemId: source.itemId,
-                count: Math.min(source.count, GameValues.MAX_STACK),
-            }));
-        this.compactSlots();
+        // Dynamic bag: preserve slot order and split oversized legacy stacks.
+        this.slots = [];
+        for (const source of slots) {
+            if (!source || typeof source.itemId !== 'string') continue;
+            const itemId = source.itemId.startsWith('offSeasonSeed')
+                ? 'seed' + source.itemId.slice('offSeasonSeed'.length) : source.itemId;
+            if (!getItem(itemId) || !Number.isSafeInteger(source.count) || source.count <= 0) continue;
+            for (let left = source.count; left > 0; left -= GameValues.MAX_STACK) {
+                this.slots.push({ itemId, count: Math.min(left, GameValues.MAX_STACK) });
+            }
+        }
         this.emitChanged();
     }
 
@@ -120,13 +150,13 @@ export class InventorySystem extends Component {
     }
 
     canAddItems(items: Array<{ itemId: string; count: number }>): boolean {
-        return items.every(item => !!getItem(item.itemId) && item.count > 0);
+        return items.every(item => !!getItem(item.itemId) && Number.isSafeInteger(item.count) && item.count > 0);
     }
 
     addItem(itemId: string, count: number = 1): boolean {
         let remaining = count;
         const def = getItem(itemId);
-        if (!def || count <= 0) {
+        if (!def || !Number.isSafeInteger(count) || count <= 0) {
             Logger.warn(TAG, `Unknown item: ${itemId}`);
             return false;
         }
@@ -149,12 +179,13 @@ export class InventorySystem extends Component {
         return true;
     }
 
-    removeItem(itemId: string, count: number = 1): boolean {
-        if (count <= 0 || this.getItemCount(itemId) < count) {
+    removeItem(itemId: string, count: number = 1, transfer = false): boolean {
+        if (!Number.isSafeInteger(count) || count <= 0 || this.getItemCount(itemId) < count) {
             Logger.warn(TAG, `Insufficient item: ${itemId}`);
             return false;
         }
 
+        if (!transfer) this.retirePremium(itemId, count);
         let remaining = count;
         for (const slot of this.slots) {
             if (slot.itemId !== itemId) continue;
@@ -170,7 +201,8 @@ export class InventorySystem extends Component {
 
     removeFromSlot(slotIndex: number, count: number = 1): boolean {
         const slot = this.slots[slotIndex];
-        if (!slot || !slot.itemId || count <= 0 || slot.count < count) return false;
+        if (!slot || !slot.itemId || !Number.isSafeInteger(count) || count <= 0 || slot.count < count) return false;
+        this.retirePremium(slot.itemId, count);
         slot.count -= count;
         this.compactSlots();
         this.emitChanged();
@@ -245,8 +277,9 @@ export class InventorySystem extends Component {
 
     sellItem(itemId: string, count: number, goldCallback: (price: number) => void): boolean {
         const def = getItem(itemId);
+        const premium = this.premiumShare(itemId, count);
         if (!def || def.sellPrice <= 0 || !this.removeItem(itemId, count)) return false;
-        const total = def.sellPrice * count;
+        const total = def.sellPrice * count + premium;
         goldCallback(total);
         EventManager.getInstance().emit('itemSold', { itemId, count, gold: total });
         Logger.info(TAG, `Sold ${itemId} x${count} for ${total} gold`);
@@ -260,8 +293,9 @@ export class InventorySystem extends Component {
         if (!def || def.sellPrice <= 0) return false;
 
         const itemId = slot.itemId;
+        const premium = this.premiumShare(itemId, count);
         if (!this.removeFromSlot(slotIndex, count)) return false;
-        const total = def.sellPrice * count;
+        const total = def.sellPrice * count + premium;
         goldCallback(total);
         EventManager.getInstance().emit('itemSold', { itemId, count, gold: total });
         Logger.info(TAG, `Sold ${itemId} x${count} for ${total} gold`);

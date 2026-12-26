@@ -20,6 +20,7 @@ export interface ItemDef {
   name: string;
   category: ItemCategory;
   description: string;
+  bagAction?: "祈愿" | "开启" | "兑换";
   sellPrice: number;
   buyPrice?: number;
   unlockLevel: number;
@@ -31,6 +32,9 @@ export interface ItemDef {
   harvestCount?: number;
   seasons?: Season[];
 }
+
+// Match the starter seeds and their produce in every season.
+const STARTER_SEASONS: Season[] = ["spring", "summer", "autumn", "winter"];
 
 /** 所有物品配置 */
 export const ITEM_DB: Record<string, ItemDef> = {
@@ -45,7 +49,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     rarity: 1,
     iconColor: "#FFD700",
     harvestCount: 1,
-    seasons: ["spring", "autumn"],
+    seasons: STARTER_SEASONS,
   },
   corn: {
     id: "corn",
@@ -57,7 +61,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     rarity: 1,
     iconColor: "#FFD700",
     harvestCount: 1,
-    seasons: ["spring", "summer"],
+    seasons: STARTER_SEASONS,
   },
   tomato: {
     id: "tomato",
@@ -69,7 +73,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     rarity: 1,
     iconColor: "#FF4500",
     harvestCount: 2,
-    seasons: ["spring", "summer"],
+    seasons: STARTER_SEASONS,
   },
   carrot: {
     id: "carrot",
@@ -341,7 +345,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     category: ItemCategory.CROP,
     description: "紫红圆润的秋季根菜",
     sellPrice: 28,
-    unlockLevel: 16,
+    unlockLevel: 5,
     rarity: 2,
     iconColor: "#A92D4B",
     harvestCount: 2,
@@ -457,7 +461,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     isCrop: true,
     cropId: "wheat",
     growthTime: 30,
-    seasons: ["spring", "autumn"],
+    seasons: STARTER_SEASONS,
   },
   seedCorn: {
     id: "seedCorn",
@@ -471,10 +475,11 @@ export const ITEM_DB: Record<string, ItemDef> = {
     isCrop: true,
     cropId: "corn",
     growthTime: 60,
-    seasons: ["spring", "summer"],
+    seasons: STARTER_SEASONS,
   },
   seedTomato: {
     id: "seedTomato",
+    buyPrice: 13, // Two tomatoes per plot: 17 net per 90s, vs corn 11 per 60s.
     name: "番茄种子",
     category: ItemCategory.CROP,
     description: "可种植番茄",
@@ -485,7 +490,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     isCrop: true,
     cropId: "tomato",
     growthTime: 90,
-    seasons: ["spring", "summer"],
+    seasons: STARTER_SEASONS,
   },
   seedCarrot: {
     id: "seedCarrot",
@@ -801,7 +806,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     category: ItemCategory.CROP,
     description: "可种植甜菜根",
     sellPrice: 10,
-    unlockLevel: 16,
+    unlockLevel: 5,
     rarity: 2,
     iconColor: "#A92D4B",
     isCrop: true,
@@ -922,11 +927,26 @@ export const ITEM_DB: Record<string, ItemDef> = {
     seasons: ["spring", "autumn"],
   },
 
+  friedEgg: {
+    id: "friedEgg", name: "煎蛋", category: ItemCategory.FOOD,
+    description: "金黄的溏心煎蛋", sellPrice: 43, unlockLevel: 6,
+    rarity: 1, iconColor: "#E79B36",
+  },
+  eggSandwich: {
+    id: "eggSandwich", name: "鸡蛋三明治", category: ItemCategory.FOOD,
+    description: "松软面包夹着细腻的鸡蛋馅", sellPrice: 153, unlockLevel: 8,
+    rarity: 2, iconColor: "#E79B36",
+  },
+  eggTart: {
+    id: "eggTart", name: "蛋挞", category: ItemCategory.FOOD,
+    description: "外酥里嫩，奶香浓郁", sellPrice: 179, unlockLevel: 10,
+    rarity: 2, iconColor: "#E79B36",
+  },
   egg: {
     id: "egg",
     name: "鸡蛋",
     category: ItemCategory.PROCESSED,
-    description: "养鸡场产出，烘焙必需",
+    description: "鸡舍产出，可煎蛋、做三明治或蛋挞",
     sellPrice: 25,
     unlockLevel: 6,
     rarity: 2,
@@ -978,21 +998,37 @@ export const ITEM_DB: Record<string, ItemDef> = {
     id: "sugar",
     name: "糖",
     category: ItemCategory.PROCESSED,
-    description: "甘蔗加工，甜味基础",
+    description: "用甜菜根熬制的烘焙用糖",
     sellPrice: 28,
     unlockLevel: 5,
     rarity: 1,
     iconColor: "#FFFFFF",
   },
+  seedOatmeal: {
+    id: "seedOatmeal",
+    name: "燕麦种子",
+    category: ItemCategory.CROP,
+    description: "春秋两季种植，收获燕麦",
+    sellPrice: 8,
+    unlockLevel: 8,
+    rarity: 1,
+    iconColor: "#D2B48C",
+    isCrop: true,
+    cropId: "oatmeal",
+    growthTime: 65,
+    seasons: ["spring", "autumn"],
+  },
   oatmeal: {
     id: "oatmeal",
     name: "燕麦",
-    category: ItemCategory.PROCESSED,
-    description: "燕麦谷物，健康食材",
+    category: ItemCategory.CROP,
+    description: "农田收获的燕麦，可制作麦片早餐",
     sellPrice: 22,
     unlockLevel: 8,
     rarity: 1,
     iconColor: "#D2B48C",
+    harvestCount: 2,
+    seasons: ["spring", "autumn"],
   },
   bananaSauce: {
     id: "bananaSauce",
@@ -1212,7 +1248,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     category: ItemCategory.FOOD,
     description: "吐司淋蜂蜜，香甜早餐",
     sellPrice: 65,
-    unlockLevel: 13,
+    unlockLevel: 15,
     rarity: 2,
     iconColor: "#DAA520",
   },
@@ -1242,7 +1278,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     category: ItemCategory.FOOD,
     description: "成熟西瓜榨制的清甜冰爽果汁",
     sellPrice: 110,
-    unlockLevel: 12,
+    unlockLevel: 13,
     rarity: 4,
     iconColor: "#F05C55",
   },
@@ -1362,7 +1398,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
     category: ItemCategory.FOOD,
     description: "生姜、大白菜与大蒜炖制的暖香菜煲",
     sellPrice: 200,
-    unlockLevel: 21,
+    unlockLevel: 22,
     rarity: 4,
     iconColor: "#E6A23C",
   },
@@ -1402,7 +1438,8 @@ export const ITEM_DB: Record<string, ItemDef> = {
     id: "chickenCoop",
     name: "鸡舍",
     category: ItemCategory.BUILDING,
-    description: "定时生产鸡蛋，自动化生产",
+    description: "每只鸡基础每5分钟产1枚蛋，最多存5枚",
+    buyPrice: 120,
     sellPrice: 100,
     unlockLevel: 6,
     rarity: 4,
@@ -1586,7 +1623,8 @@ export const ITEM_DB: Record<string, ItemDef> = {
     id: "mysteryBox",
     name: "神秘礼盒",
     category: ItemCategory.SPECIAL,
-    description: "打开可获得随机物品",
+    bagAction: "开启",
+    description: "消耗1个礼盒，随机获得金币、钻石、已解锁种子、幸运星或翡翠。",
     sellPrice: 150,
     unlockLevel: 10,
     rarity: 5,
@@ -1596,7 +1634,8 @@ export const ITEM_DB: Record<string, ItemDef> = {
     id: "luckyStar",
     name: "幸运星",
     category: ItemCategory.SPECIAL,
-    description: "使用后进行幸运祈愿，随机获得金币或钻石",
+    bagAction: "祈愿",
+    description: "消耗1颗幸运星，随机获得600~1000金币或8~12钻石。",
     sellPrice: 200,
     unlockLevel: 15,
     rarity: 5,
@@ -1606,7 +1645,8 @@ export const ITEM_DB: Record<string, ItemDef> = {
     id: "jade",
     name: "翡翠",
     category: ItemCategory.SPECIAL,
-    description: "极稀有矿物，可兑换20钻石",
+    bagAction: "兑换",
+    description: "消耗1块翡翠，兑换20钻石。",
     sellPrice: 250,
     unlockLevel: 20,
     rarity: 5,

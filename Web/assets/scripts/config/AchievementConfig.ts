@@ -3,7 +3,7 @@ import type { Season } from './SeasonConfig';
 export type AchievementReward = { type: 'gold' | 'diamond' | 'item'; count: number; itemId?: string };
 export type AchievementTier = 'normal' | 'rare' | 'hidden';
 export type AchievementCategory = 'planting' | 'crafting' | 'growth' | 'collection';
-export type AchievementProgressKind = 'plants' | 'seasonalPlants' | 'crafts' | 'gold' | 'diamonds' | 'level' | 'recipes' | 'catalog' | 'pastureCollections';
+export type AchievementProgressKind = 'plants' | 'seasonalPlants' | 'crafts' | 'gold' | 'diamonds' | 'level' | 'recipes' | 'catalog' | 'pastureCollections' | 'seals' | 'bestHarvest';
 
 export type AchievementDefinition = {
     id: string;
@@ -35,6 +35,8 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     { id: 'catalog_all', title: '收藏家', description: '完成全部图鉴收集', icon: 'achievementCatalogAll', tier: 'hidden', category: 'collection', progressKind: 'catalog', lockedIcon: 'achievementCatalogAllLocked', reward: { type: 'diamond', count: 50 } },
     { id: 'pasture_first', title: '牧场初收', description: '首次收取牧场产物', icon: 'achievementPastureFirst', tier: 'normal', category: 'collection', progressKind: 'pastureCollections', target: 1, reward: { type: 'gold', count: 300 } },
     { id: 'pasture_50', title: '牧场管家', description: '累计收取牧场产物50次', icon: 'achievementPasture50', tier: 'rare', category: 'collection', progressKind: 'pastureCollections', target: 50, reward: { type: 'diamond', count: 25 } },
+    { id: 'rare_album', title: '奇珍满册', description: '在图鉴兑换三枚稀有印记', icon: 'achievementDiamond50', tier: 'rare', category: 'collection', progressKind: 'seals', target: 3, reward: { type: 'gold', count: 600 } },
+    { id: 'crop_master', title: '千次丰收', description: '同一作物收获1000次', icon: 'achievementPlant50', tier: 'rare', category: 'planting', progressKind: 'bestHarvest', target: 1000, reward: { type: 'diamond', count: 10 } },
     { id: 'season_spring_master', title: '春耕全收集', description: '种植全部春季基础作物', icon: 'achievementFirstPlant', tier: 'rare', category: 'planting', progressKind: 'seasonalPlants', season: 'spring', seasonal: true, reward: { type: 'item', itemId: 'greenhouseCard', count: 1 } },
     { id: 'season_summer_master', title: '夏耘全收集', description: '种植全部夏季基础作物', icon: 'achievementPlant50', tier: 'rare', category: 'planting', progressKind: 'seasonalPlants', season: 'summer', seasonal: true, reward: { type: 'item', itemId: 'greenhouseCard', count: 1 } },
     { id: 'season_autumn_master', title: '秋获全收集', description: '种植全部秋季基础作物', icon: 'achievementGold100', tier: 'rare', category: 'planting', progressKind: 'seasonalPlants', season: 'autumn', seasonal: true, reward: { type: 'item', itemId: 'greenhouseCard', count: 1 } },

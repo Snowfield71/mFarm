@@ -861,6 +861,45 @@
         ]
       ]
     },
+    "oatmeal": {
+      "configuredSeasons": [
+        "spring",
+        "autumn"
+      ],
+      "variants": [
+        "spring",
+        "summer",
+        "autumn",
+        "winter"
+      ],
+      "source": "Vegetables/oatmeal/item_oatmeal_stages.png",
+      "outputs": {
+        "spring": "Vegetables/oatmeal/item_oatmeal_stages_spring.png",
+        "summer": "Vegetables/oatmeal/item_oatmeal_stages_summer.png",
+        "autumn": "Vegetables/oatmeal/item_oatmeal_stages_autumn.png",
+        "winter": "Vegetables/oatmeal/item_oatmeal_stages_winter.png"
+      },
+      "stageAlphaBounds": [
+        [
+          188,
+          295,
+          324,
+          480
+        ],
+        [
+          90,
+          178,
+          423,
+          480
+        ],
+        [
+          69,
+          51,
+          443,
+          480
+        ]
+      ]
+    },
     "okra": {
       "configuredSeasons": [
         "spring",

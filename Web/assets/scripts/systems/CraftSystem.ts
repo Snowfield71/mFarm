@@ -1,6 +1,6 @@
 import { _decorator, Component } from 'cc';
 import { GameValues } from '../config/GameConfig';
-import { getRecipe } from '../config/RecipeConfig';
+import { getRecipe, workshopFor, WORKSHOPS } from '../config/RecipeConfig';
 import { InventorySystem } from './InventorySystem';
 import { GameManager } from '../core/GameManager';
 import { EventManager } from '../core/EventManager';
@@ -16,9 +16,10 @@ export interface CraftProcess {
     craftDuration: number;
     progress: number;
     isComplete: boolean;
+    manual?: boolean;
 }
 
-export type CraftStartError = 'none' | 'recipe' | 'level' | 'materials' | 'gold' | 'capacity';
+export type CraftStartError = 'none' | 'recipe' | 'level' | 'materials' | 'gold' | 'capacity' | 'ownership';
 
 @ccclass('CraftSystem')
 export class CraftSystem extends Component {
@@ -27,6 +28,26 @@ export class CraftSystem extends Component {
     private nextId = 0;
     private updateTimer = 0;
     private maxCraftTables = 1;
+    private capacities: number[] = [];
+    private ownedWorkshopIds = new Set<number>([0]);
+
+    ownsWorkshop(index: number): boolean {
+        return this.ownedWorkshopIds.has(index);
+    }
+
+    buyWorkshop(index: number): boolean {
+        const shop = WORKSHOPS[index];
+        const gm = GameManager.getInstance();
+        if (!shop || this.ownsWorkshop(index) || gm.playerLevel < shop.level || gm.gold < shop.price) return false;
+        // spendGold emits synchronously. Observers must see the new ownership too.
+        this.ownedWorkshopIds.add(index);
+        if (!gm.spendGold(shop.price)) {
+            this.ownedWorkshopIds.delete(index);
+            return false;
+        }
+        gm.saveGame();
+        return true;
+    }
     private lastStartError: CraftStartError = 'none';
 
     static getInstance(): CraftSystem { return CraftSystem.instance; }
@@ -35,32 +56,46 @@ export class CraftSystem extends Component {
         CraftSystem.instance = this;
     }
 
-    loadFromSave(processes: CraftProcess[] = [], nextCraftId: number = 0, maxCraftTables: number = 1) {
+    loadFromSave(processes: CraftProcess[] = [], nextCraftId: number = 0, maxCraftTables: number = 1, capacities: number[] = [], ownedIds?: number[]) {
+        // Only pre-purchase saves lack this field. Never infer ownership again after migration.
+        const level = GameManager.getInstance().playerLevel;
+        this.ownedWorkshopIds = new Set(WORKSHOPS.filter(shop =>
+            shop.index === 0 || (ownedIds === undefined ? level >= shop.level : ownedIds.indexOf(shop.index) >= 0)
+        ).map(shop => shop.index));
         this.activeCrafts.clear();
         let maxId = -1;
         for (const process of processes) {
-            if (!getRecipe(process.recipeId)) continue;
+            const recipe = process && getRecipe(process.recipeId);
+            if (!recipe || process.isComplete) continue;
             const craftId = Number(process.craftId);
+            if (!Number.isSafeInteger(craftId) || craftId < 0 || this.activeCrafts.has(craftId)) continue;
             maxId = Math.max(maxId, craftId);
             this.activeCrafts.set(craftId, {
                 craftId,
                 recipeId: process.recipeId,
                 startTime: process.startTime || Date.now(),
-                craftDuration: process.craftDuration || 1,
+                craftDuration: Number.isFinite(process.craftDuration) && process.craftDuration > 0 ? process.craftDuration : recipe.craftTime,
                 progress: process.progress || 0,
-                isComplete: !!process.isComplete,
+                isComplete: false,
+                manual: process.manual === true && !!workshopFor(recipe.id),
             });
         }
-        this.nextId = Math.max(nextCraftId || 0, maxId + 1);
+        this.nextId = Math.max(Number.isSafeInteger(nextCraftId) ? nextCraftId : 0, maxId + 1);
         this.maxCraftTables = Math.max(1, Math.min(GameValues.MAX_CRAFT_TABLES, maxCraftTables || 1));
+        this.capacities = WORKSHOPS.map((_, i) => {
+            const n = capacities?.[i];
+            return Number.isInteger(n) && n >= 1 && n <= GameValues.MAX_CRAFT_TABLES ? n : this.maxCraftTables;
+        });
         this.updateCrafts();
         EventManager.getInstance().emit('craftRestored');
     }
 
-    exportSave(): { activeCrafts: CraftProcess[]; nextCraftId: number; maxCraftTables: number } {
+    exportSave(): { activeCrafts: CraftProcess[]; nextCraftId: number; maxCraftTables: number; workshopTables: number[]; ownedWorkshopIds: number[] } {
         return {
             nextCraftId: this.nextId,
             maxCraftTables: this.maxCraftTables,
+            workshopTables: this.capacities.slice(),
+            ownedWorkshopIds: Array.from(this.ownedWorkshopIds),
             activeCrafts: Array.from(this.activeCrafts.values())
                 .filter(process => !process.isComplete)
                 .map(process => ({ ...process })),
@@ -74,19 +109,31 @@ export class CraftSystem extends Component {
         this.updateCrafts();
     }
 
-    private updateCrafts() {
+    updateCrafts() {
         for (const [id, process] of this.activeCrafts.entries()) {
             if (process.isComplete) continue;
-            const elapsed = (Date.now() - process.startTime) / 1000;
+            const elapsed = Math.max(0, Date.now() - process.startTime) / 1000;
             process.progress = Math.min(100, (elapsed / process.craftDuration) * 100);
-            if (process.progress >= 100) this.completeCraft(id);
+            if (process.progress >= 100 && !process.manual) this.completeCraft(id);
         }
     }
 
-    startCraft(recipeId: string): number {
+    jobs(index: number): CraftProcess[] {
+        return this.getAllActiveCrafts().filter(job => workshopFor(job.recipeId)?.index === index);
+    }
+
+    collect(craftId: number): boolean {
+        const job = this.activeCrafts.get(craftId);
+        if (!job?.manual || job.isComplete || job.progress < 100) return false;
+        this.completeCraft(craftId);
+        return !this.activeCrafts.has(craftId);
+    }
+
+    startCraft(recipeId: string, manual = false): number {
         this.lastStartError = 'none';
         const recipe = getRecipe(recipeId);
-        if (!recipe) {
+        const shop = workshopFor(recipeId);
+        if (!recipe || !shop) {
             this.lastStartError = 'recipe';
             return -1;
         }
@@ -99,7 +146,11 @@ export class CraftSystem extends Component {
             return -1;
         }
 
-        if (this.getActiveCraftCount() >= this.maxCraftTables) {
+        if (!this.ownsWorkshop(shop.index)) {
+            this.lastStartError = 'ownership';
+            return -1;
+        }
+        if (this.jobs(shop.index).length >= this.getMaxCraftTables(shop.index)) {
             this.lastStartError = 'capacity';
             return -1;
         }
@@ -129,6 +180,7 @@ export class CraftSystem extends Component {
         this.activeCrafts.set(craftId, {
             craftId,
             recipeId,
+            manual,
             startTime: Date.now(),
             craftDuration: recipe.craftTime,
             progress: 0,
@@ -158,9 +210,12 @@ export class CraftSystem extends Component {
 
     speedUpCraft(craftId: number): boolean {
         const process = this.activeCrafts.get(craftId);
-        if (!process || process.isComplete) return false;
+        if (!process || process.isComplete || process.progress >= 100) return false;
         process.progress = 100;
-        this.completeCraft(craftId);
+        if (process.manual) {
+            process.startTime = Date.now() - process.craftDuration * 1000;
+            EventManager.getInstance().emit('craftAccelerated', { craftId });
+        } else this.completeCraft(craftId);
         return true;
     }
 
@@ -178,7 +233,7 @@ export class CraftSystem extends Component {
 
     accelerateCraft(craftId: number, seconds: number): boolean {
         const process = this.activeCrafts.get(craftId);
-        if (!process || process.isComplete || seconds <= 0) return false;
+        if (!process || process.isComplete || process.progress >= 100 || seconds <= 0) return false;
         process.startTime -= seconds * 1000;
         this.updateCrafts();
         EventManager.getInstance().emit('craftAccelerated', { craftId, seconds });
@@ -187,7 +242,7 @@ export class CraftSystem extends Component {
 
     useSpeedTicket(craftId: number): boolean {
         const process = this.activeCrafts.get(craftId);
-        if (!process || process.isComplete) return false;
+        if (!process || process.isComplete || process.progress >= 100) return false;
         const inventory = InventorySystem.getInstance();
         if (!inventory.hasItems('speedTicket', 1)) return false;
         if (!this.accelerateCraft(craftId, GameValues.SPEEDUP_DURATION)) return false;
@@ -195,20 +250,20 @@ export class CraftSystem extends Component {
         return true;
     }
 
-    getMaxCraftTables(): number { return this.maxCraftTables; }
+    getMaxCraftTables(index = 0): number { return this.capacities[index] || this.maxCraftTables; }
 
     getLastStartError(): CraftStartError { return this.lastStartError; }
 
-    getCraftTableUpgradeCost(): number {
-        return GameValues.CRAFT_TABLE_COST * this.maxCraftTables;
+    getCraftTableUpgradeCost(index = 0): number {
+        return GameValues.CRAFT_TABLE_COST * this.getMaxCraftTables(index);
     }
 
-    upgradeMaxTables(): boolean {
-        if (this.maxCraftTables >= GameValues.MAX_CRAFT_TABLES) return false;
+    upgradeMaxTables(index = 0): boolean {
+        if (!WORKSHOPS[index] || !this.ownsWorkshop(index) || this.getMaxCraftTables(index) >= GameValues.MAX_CRAFT_TABLES) return false;
         const gm = GameManager.getInstance();
-        if (!gm.spendGold(this.getCraftTableUpgradeCost())) return false;
-        this.maxCraftTables++;
-        EventManager.getInstance().emit('craftTablesChanged', this.maxCraftTables);
+        if (gm.playerLevel < WORKSHOPS[index].level || !gm.spendGold(this.getCraftTableUpgradeCost(index))) return false;
+        this.capacities[index] = this.getMaxCraftTables(index) + 1;
+        EventManager.getInstance().emit('craftTablesChanged', this.capacities[index]);
         return true;
     }
 }

@@ -33,7 +33,7 @@ import {
   getSeasonInfo,
   isSeasonAllowed,
 } from "../../../config/SeasonConfig";
-import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
+import { animateCropIconToInventory, animateItemToInventory } from "../shared/MainUIRewardAnimation";
 import { showCropMaturityDialog } from "./MainUICropSpeedUp";
 import { animateHarvest, clearSelectedLand, clearSelectedPasture, getPasturePosition, showSelectedLand, showSelectedPasture, updateHarvestAllButton, updateSideCollectButtonVisual } from "./MainUILandView";
 import { isLivestockBuilding } from "./MainUILandShared";
@@ -41,11 +41,14 @@ import { isLivestockBuilding } from "./MainUILandShared";
 
 
 export function handleLandClick(ui: any, blockId: number) {
+  if (ui.farmGuide?.allowsLand(blockId) === false) return;
   const land = LandSystem.getInstance();
   const block = land.getBlock(blockId);
   if (!block) return;
 
   if (ui.demolitionMode) {
+    const lesson = GameManager.getInstance().guideStep;
+    if (lesson?.action === "shovel" && (lesson.practicePlot !== blockId || block.cropType !== "wheat")) return;
     ui.closeSeedBubble();
     const tile = ui.landTiles.find(
       (item: Node) => item.name === `Land_${blockId}`,
@@ -59,7 +62,7 @@ export function handleLandClick(ui: any, blockId: number) {
         tile,
         tile?.getChildByName("CropIcon"),
         () => {
-          if (!land.removeCrop(blockId)) return;
+          if (land.getBlock(blockId) !== block || !land.removeCrop(blockId)) return;
           ui.refreshLandBlock(blockId);
           ui.setShovelMode(false);
           ui.toast("作物已铲除");
@@ -108,11 +111,17 @@ export function handleLandClick(ui: any, blockId: number) {
   }
 
   if (block.state === "growing") {
+    const gm = GameManager.getInstance();
+    const guided = !!gm.guideStep?.action;
+    if (guided && !InventorySystem.getInstance().hasItems("cropSpeedTicket", 1)) return;
     showCropMaturityDialog(ui, {
       title: "加速成熟",
+      ticketOnly: guided,
+      useTicket: guided && block.cropType === "wheat" && gm.guideStep?.action === "harvest" ? () => gm.useGuideTicket(blockId) : undefined,
+      isFinished: () => land.getBlock(blockId) !== block || block.state !== "growing",
       progress: () => land.getBlock(blockId)?.progress || 0,
       complete: () => land.speedUpCrop(blockId),
-      refresh: () => ui.refreshLandBlock(blockId),
+      refresh: () => { if (!guided) ui.refreshLandBlock(blockId); },
       successText: "作物已成熟",
     });
     return;
@@ -126,25 +135,11 @@ export function handleLandClick(ui: any, blockId: number) {
   if (block.state === "harvesting") {
     const cropId = land.harvestCrop(blockId);
     if (!cropId) return;
-    const def = getItem(cropId);
-    const count = Math.max(1, Math.round(
-      (def?.harvestCount ?? 1) *
-      GameManager.getInstance().consumeHarvestMultiplier()));
-    InventorySystem.getInstance().addItem(cropId, count);
-    const rewardTile = ui.landTiles.find(
-      (tile: Node) => tile.name === `Land_${blockId}`,
-    );
-    const rewardAnimated =
-      !!rewardTile &&
-      animateItemToInventory(
-        ui,
-        cropId,
-        count,
-        rewardTile.worldPosition.clone(),
-      );
+    const count = GameManager.getInstance().storeHarvest(cropId, "farm", blockId);
+    const rewardAnimated = animateCropIconToInventory(ui, blockId);
     GameManager.getInstance().addExperience(land.getHarvestExperience());
     ui.refreshTopBar();
-    animateHarvest(ui, blockId, cropId, count, () => {
+    animateHarvest(ui, blockId, count, () => {
       ui.refreshLandBlock(blockId);
       if (!rewardAnimated) ui.toast(`收获 ${ui.itemName(cropId)} x${count}`);
     });
@@ -227,51 +222,26 @@ export function harvestAllMatureCrops(ui: any) {
   }
 
   const gm = GameManager.getInstance();
-  const ready = matureBlocks.map((block) => {
-    // Consume at most one double-harvest charge per mature plot. Once the
-    // remaining charges are exhausted, later plots use the normal multiplier.
-    const harvestMultiplier = gm.consumeHarvestMultiplier();
-    return {
-      blockId: block.id,
-      cropId: block.cropType as string,
-      count: Math.max(1, Math.round(
-        (getItem(block.cropType as string)?.harvestCount ?? 1) *
-        harvestMultiplier)),
-    };
-  });
-
   let harvestedKinds = 0;
   let totalCount = 0;
-  let remainingAnimations = ready.length;
+  let remainingAnimations = matureBlocks.length;
   let rewardAnimated = false;
 
-  for (const item of ready) {
-    const cropId = land.harvestCrop(item.blockId);
+  for (const block of matureBlocks) {
+    const cropId = land.harvestCrop(block.id);
     if (!cropId) {
       remainingAnimations--;
       continue;
     }
+    const count = gm.storeHarvest(cropId, "farm", block.id);
     harvestedKinds++;
-    totalCount += item.count;
-    InventorySystem.getInstance().addItem(cropId, item.count);
-    const rewardTile = ui.landTiles.find(
-      (tile: Node) => tile.name === `Land_${item.blockId}`,
-    );
-    if (rewardTile) {
-      rewardAnimated =
-        animateItemToInventory(
-          ui,
-          cropId,
-          item.count,
-          rewardTile.worldPosition.clone(),
-        ) || rewardAnimated;
-    }
+    totalCount += count;
+    rewardAnimated = animateCropIconToInventory(ui, block.id) || rewardAnimated;
     GameManager.getInstance().addExperience(land.getHarvestExperience());
     animateHarvest(
       ui,
-      item.blockId,
-      cropId,
-      item.count,
+      block.id,
+      count,
       () => {
         remainingAnimations--;
         if (remainingAnimations <= 0) {
@@ -291,6 +261,7 @@ export function harvestAllMatureCrops(ui: any) {
 
 
 export function handleLockedLandClick(ui: any, index: number) {
+  if (ui.farmGuide?.allowsLand(index) === false) return;
   const land = LandSystem.getInstance();
   const gm = GameManager.getInstance();
   const currentCount = land.getUnlockedCount();
@@ -357,13 +328,19 @@ export function plantCrop(ui: any, blockId: number, cropId: string) {
       const hasGreenhouseCard = inv.hasItems("greenhouseCard", 1);
       ui.showDialog(
         "非当季作物",
-        "当前并非该作物生长季节，可前往合成工坊改造种子，或使用温室地块种植",
+        hasGreenhouseCard ? "消耗1张温室卡，保护本地块7天\n并立即种下所选种子" : "请在恒温温室种植，或使用温室卡",
         [
-          { text: "去合成", cb: () => ui.showPanel("craft") },
+          { text: "取消", cb: () => {} },
           hasGreenhouseCard
             ? {
                 text: "使用温室卡",
                 cb: () => {
+                  if (!inv.hasItems(cropId, 1) || !inv.hasItems("greenhouseCard", 1) ||
+                      land.getBlock(blockId)?.state !== "empty" || land.isGreenhouseActive(blockId) ||
+                      isSeasonAllowed(getItem(cropId)?.seasons)) {
+                    ui.toast("地块、季节或背包已变化，请重新选种");
+                    return;
+                  }
                   if (
                     !land.activateGreenhouse(blockId) ||
                     !inv.removeItem("greenhouseCard", 1)
@@ -389,7 +366,7 @@ export function plantCrop(ui: any, blockId: number, cropId: string) {
   inv.removeItem(cropId, 1);
   ui.selectedSeedId = null;
   ui.closeSeedBubble();
-  ui.toast("种植成功");
+  if (!ui.farmGuide?.showingInstructions()) ui.toast("种植成功");
   ui.refreshLandBlock(blockId);
   ui.animatePlanting(blockId);
 }
@@ -428,14 +405,17 @@ export function plantUniversalSeed(ui: any, blockId: number) {
 }
 
 
-export function ownedPlantableCrops(_ui: any): ItemDef[] {
+export function ownedPlantableCrops(_ui: any, blockId?: number): ItemDef[] {
   const gm = GameManager.getInstance();
   const inv = InventorySystem.getInstance();
+  const canProtect = blockId !== undefined && (
+    LandSystem.getInstance().isGreenhouseActive(blockId) || inv.hasItems("greenhouseCard", 1)
+  );
   const crops = getPlantableCrops().filter(
     (c) =>
       c.unlockLevel <= gm.playerLevel &&
       inv.hasItems(c.id, 1) &&
-      (!ENFORCE_FARM_SEASON_RESTRICTION || isSeasonAllowed(c.seasons)),
+      (!ENFORCE_FARM_SEASON_RESTRICTION || canProtect || isSeasonAllowed(c.seasons)),
   );
   const universalSeed = getItem("universalSeed");
   if (
@@ -449,9 +429,41 @@ export function ownedPlantableCrops(_ui: any): ItemDef[] {
 }
 
 
+// Rescue goes straight into one plot, never into the bag as a tradeable seed.
+function recoveryState(ui: any, blockId: number) {
+  const land = LandSystem.getInstance();
+  const gold = GameManager.getInstance().gold;
+  const price = ui.getSeedBuyPrice(ITEM_DB.seedWheat);
+  if (gold >= price || land.getBlock(blockId)?.state !== "empty") return "shop";
+  const value = InventorySystem.getInstance().slots.reduce(
+    (sum, slot) => sum + (getItem(slot.itemId)?.sellPrice || 0) * slot.count, 0,
+  );
+  if (gold + value >= price) return "sell";
+  if (land.getAllBlocks().some(b => b.state === "growing" || b.state === "harvesting")) return "wait";
+  return "plant";
+}
+
 export function openSeedBubble(ui: any, blockId: number) {
-  const crops = ui.ownedPlantableCrops();
+  const crops = ownedPlantableCrops(ui, blockId);
   if (crops.length === 0) {
+    const state = recoveryState(ui, blockId);
+    if (state === "sell") return ui.toast("背包里有可卖物品，出售后再买种子");
+    if (state === "wait") return ui.toast("等田里的作物成熟，收获出售后再买种子");
+    if (state === "plant") {
+      ui.showDialog("应急播种", "免费种一株小麦。成熟后收获，去背包出售，再到商城买种子。", [
+        { text: "稍后", cb: () => {} },
+        { text: "播种", cb: () => {
+          if (ownedPlantableCrops(ui, blockId).length || recoveryState(ui, blockId) !== "plant") return;
+          if (!LandSystem.getInstance().plantCrop(blockId, "seedWheat")) return;
+          ui.selectedSeedId = null;
+          ui.closeSeedBubble();
+          ui.refreshLandBlock(blockId);
+          ui.animatePlanting(blockId);
+          ui.toast("已播种，成熟后点小麦收获");
+        } },
+      ]);
+      return;
+    }
     ui.toast("没有种子，请点击右侧商城补充");
     ui.pulseShopEntry();
     return;
@@ -535,7 +547,8 @@ export function openSeedBubble(ui: any, blockId: number) {
     cell.addChild(icon);
     cell.addChild(
       ui.makeLabel(
-        ui.itemName(crop.id),
+        !isSeasonAllowed(crop.seasons) && !LandSystem.getInstance().isGreenhouseActive(blockId)
+          ? ui.itemName(crop.id).replace(/种子$/, "") + "·需卡" : ui.itemName(crop.id),
         8,
         new Color(78, 50, 30),
         false,
@@ -613,6 +626,9 @@ export function getSeedBubblePosition(
 
 export function openBuildingBubble(ui: any, slotId: number) {
   const inventory = InventorySystem.getInstance();
+  const gm = GameManager.getInstance();
+  const step = gm.guideStep;
+  const guideCoop = step?.chapter === "place" && step.slotId === slotId;
   const buildings = Object.keys(ITEM_DB)
     .map((id) => ITEM_DB[id])
     .filter(
@@ -622,6 +638,12 @@ export function openBuildingBubble(ui: any, slotId: number) {
         inventory.hasItems(item.id, 1),
     )
     .sort((a, b) => a.unlockLevel - b.unlockLevel);
+  if (guideCoop) {
+    // Always keep the tutorial target visible on the first page, even with a full bag.
+    const index = buildings.findIndex(item => item.id === "chickenCoop");
+    if (index >= 0) buildings.splice(index,1);
+    buildings.unshift(ITEM_DB.chickenCoop);
+  }
   if (buildings.length === 0) {
     ui.toast("背包中没有可放置的建筑");
     return;
@@ -688,6 +710,7 @@ export function openBuildingBubble(ui: any, slotId: number) {
   const startY = contentHeight / 2 - itemSize / 2;
 
   buildings.forEach((building, index) => {
+    const guided = guideCoop && building.id === "chickenCoop";
     const cell = new Node(`Building_${building.id}`);
     cell.addComponent(UITransform).setContentSize(itemSize, itemSize);
     cell.setPosition(
@@ -731,8 +754,15 @@ export function openBuildingBubble(ui: any, slotId: number) {
       ),
     );
     cell.addComponent(Button).node.on(Node.EventType.TOUCH_END, () => {
-      if (ui.activePastureSlotId >= 0)
-        ui.placeBuilding(ui.activePastureSlotId, building.id);
+      if (ui.activePastureSlotId < 0 || ui.bubbleRoot.getChildByName("BuildingBubble") !== bubble) return;
+      if (!guided) {
+        ui.placeBuilding(ui.activePastureSlotId,building.id);
+        return;
+      }
+      if (ui.activePastureSlotId !== slotId || ui.dialogRoot?.active) return;
+      const placed = gm.placeGuideCoop(slotId,"bag");
+      closeBuildingBubble(ui);
+      ui.toast(placed ? "首只小鸡免费入住一天，进去收蛋吧！" : "请重新选择石板和鸡舍");
     });
     content.addChild(cell);
   });

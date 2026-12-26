@@ -20,6 +20,7 @@ import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
 import { LandBlock, LandSystem } from "../../../systems/LandSystem";
+import { getCropHarvestIconKey } from "../../../utils/ImageCache";
 import {
   getItem,
   getPlantableCrops,
@@ -33,7 +34,6 @@ import {
   getSeasonInfo,
   isSeasonAllowed,
 } from "../../../config/SeasonConfig";
-import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
 import { closeBuildingBubble, openBuildingBubble, playDemolitionAnimation, updatePastureCollectAllButton } from "./MainUILandActions";
 import { EXPANSION_BILLBOARD_SIZE } from "./MainUILandShared";
 
@@ -163,6 +163,19 @@ export function getPasturePosition(
 export function handlePastureClick(ui: any, slotId: number) {
   const slot = LandSystem.getInstance().getBuildingSlot(slotId);
   if (!slot) return;
+  const gm = GameManager.getInstance();
+  const chapter = gm.guideStep;
+  if (chapter?.chapter && chapter.slotId === slotId) {
+    if (chapter.chapter === "place") {
+      if (ui.activePastureSlotId === slotId && ui.bubbleRoot.getChildByName("BuildingBubble"))
+        closeBuildingBubble(ui);
+      else openBuildingBubble(ui,slotId);
+    } else {
+      closeBuildingBubble(ui);
+      ui.handleOccupiedBuilding(slotId);
+    }
+    return;
+  }
   if (ui.demolitionMode) {
     closeBuildingBubble(ui);
     if (slot.state !== "occupied" || !slot.buildingId) {
@@ -170,17 +183,9 @@ export function handlePastureClick(ui: any, slotId: number) {
       return;
     }
     const buildingId = slot.buildingId;
-    if (!LandSystem.getInstance().canRemoveWarehouse(slotId)) {
-      ui.toast("请先取空货架，再拆除最后一座仓库");
-      return;
-    }
-    if (
-      buildingId === "fourSeasonGreenhouse" &&
-      LandSystem.getInstance()
-        .getGreenhouseBlocksForBuilding(slotId)
-        .some((block) => block.state !== "empty")
-    ) {
-      ui.toast("请先收获温室花盆中的作物");
+    const reason = LandSystem.getInstance().removalBlockReason(slotId);
+    if (reason) {
+      ui.toast(reason);
       return;
     }
     const tile = ui.pastureTiles.find(
@@ -391,9 +396,12 @@ export function updateGrowingProgress(
     ui.refreshLandBlock(blockId, true);
     return;
   }
-  const progressBar = tile.getChildByName("CropProgressBar");
-  if (block?.cropType && progressBar)
-    drawCropProgressBar(progressBar, block.progress);
+  const countdown = tile.getChildByName("CropGrowthBubble")
+    ?.getChildByName("CropCountdown")?.getComponent(Label);
+  if (countdown && block) {
+    const text = getCropCountdownText(block);
+    if (countdown.string !== text) countdown.string = text;
+  }
 }
 
 
@@ -438,9 +446,8 @@ export function createLandTile(ui: any, block: LandBlock): Node {
     cropIcon.setPosition(0, getCropIconY(ui, block, cropSize));
     tile.addChild(cropIcon);
     cropIcon.setSiblingIndex(tile.children.length - 1);
-    if (block.state === "growing") {
-      tile.addChild(createCropProgressBar(block.progress));
-    }
+    if (block.state === "growing") tile.addChild(createCropGrowthBubble(ui, block));
+    else tile.addChild(createCropHarvestBubble(ui, block.cropType));
   } else if (block.state === "occupied") {
     ui.drawOccupiedMarker(tile, block);
   }
@@ -456,6 +463,7 @@ export type CropVisualStage = "seed" | "middle" | "mature";
 
 
 export const STAGED_CROPS = new Set([
+  "oatmeal",
   "wheat",
   "tomato",
   "corn",
@@ -493,10 +501,16 @@ export const STAGED_CROPS = new Set([
 ]);
 
 
+// Fit the visible silhouette, not the padded 512 px frame, within the 86 px tile pitch.
 export const CROP_STAGE_VISUAL: Record<
   string,
   Record<CropVisualStage, { size: number; y: number }>
 > = {
+  oatmeal: {
+    seed: { size: 96, y: 0 },
+    middle: { size: 90, y: 0 },
+    mature: { size: 90, y: 0 },
+  },
   wheat: {
     seed: { size: 96, y: 0 },
     middle: { size: 90, y: 0 },
@@ -515,7 +529,7 @@ export const CROP_STAGE_VISUAL: Record<
   carrot: {
     seed: { size: 96, y: 0 },
     middle: { size: 96, y: 0 },
-    mature: { size: 96, y: 0 },
+    mature: { size: 90, y: 0 },
   },
   lettuce: {
     seed: { size: 96, y: 0 },
@@ -525,7 +539,7 @@ export const CROP_STAGE_VISUAL: Record<
   pumpkin: {
     seed: { size: 96, y: 0 },
     middle: { size: 100, y: 0 },
-    mature: { size: 104, y: 0 },
+    mature: { size: 88, y: 0 },
   },
   strawberry: {
     seed: { size: 96, y: 0 },
@@ -535,17 +549,17 @@ export const CROP_STAGE_VISUAL: Record<
   cherry: {
     seed: { size: 96, y: 0 },
     middle: { size: 104, y: 0 },
-    mature: { size: 108, y: 0 },
+    mature: { size: 98, y: 0 },
   },
   banana: {
     seed: { size: 96, y: 0 },
     middle: { size: 104, y: 0 },
-    mature: { size: 108, y: 0 },
+    mature: { size: 102, y: 0 },
   },
   apple: {
     seed: { size: 96, y: 0 },
     middle: { size: 104, y: 0 },
-    mature: { size: 108, y: 0 },
+    mature: { size: 102, y: 0 },
   },
   potato: {
     seed: { size: 96, y: 0 },
@@ -555,7 +569,7 @@ export const CROP_STAGE_VISUAL: Record<
   cucumber: {
     seed: { size: 96, y: 0 },
     middle: { size: 100, y: 0 },
-    mature: { size: 104, y: 0 },
+    mature: { size: 88, y: 0 },
   },
   sweetPotato: {
     seed: { size: 96, y: 0 },
@@ -565,7 +579,7 @@ export const CROP_STAGE_VISUAL: Record<
   spinach: {
     seed: { size: 96, y: 0 },
     middle: { size: 100, y: 0 },
-    mature: { size: 104, y: 0 },
+    mature: { size: 90, y: 0 },
   },
   pea: {
     seed: { size: 96, y: 0 },
@@ -580,7 +594,7 @@ export const CROP_STAGE_VISUAL: Record<
   rhubarb: {
     seed: { size: 96, y: 0 },
     middle: { size: 100, y: 0 },
-    mature: { size: 104, y: 0 },
+    mature: { size: 96, y: 0 },
   },
   fennel: {
     seed: { size: 96, y: 0 },
@@ -605,7 +619,7 @@ export const CROP_STAGE_VISUAL: Record<
   watermelon: {
     seed: { size: 96, y: 0 },
     middle: { size: 100, y: 0 },
-    mature: { size: 104, y: 0 },
+    mature: { size: 88, y: 0 },
   },
   okra: {
     seed: { size: 96, y: 0 },
@@ -615,7 +629,7 @@ export const CROP_STAGE_VISUAL: Record<
   peanut: {
     seed: { size: 96, y: 0 },
     middle: { size: 100, y: 0 },
-    mature: { size: 104, y: 0 },
+    mature: { size: 96, y: 0 },
   },
   broccoli: {
     seed: { size: 96, y: 0 },
@@ -674,16 +688,6 @@ export const CROP_STAGE_ASSET_SIZE = 512;
 
 export const CROP_STAGE_ASSET_DEFAULT_BOTTOM_PADDING = 32;
 
-export const CROP_STAGE_ASSET_BOTTOM_PADDING: Partial<
-  Record<string, Partial<Record<CropVisualStage, number>>>
-> = {
-  // Generated assets have different transparent padding below their contact
-  // shadows. Use measured alpha bounds so every crop shares y=0 baseline.
-  spinach: { middle: 66 },
-  sweetPotato: { middle: 89 },
-};
-
-
 export function getCropVisualId(block: LandBlock): string {
   if (!block.cropType) return "";
   if (!STAGED_CROPS.has(block.cropType)) return block.cropType;
@@ -713,11 +717,8 @@ export function getCropVisualSize(block: LandBlock): number {
 
 export function getCropIconY(ui: any, block: LandBlock, cropSize: number): number {
   if (block.cropType && STAGED_CROPS.has(block.cropType)) {
-    const stage = getCropVisualStage(block);
-    const bottomPadding =
-      CROP_STAGE_ASSET_BOTTOM_PADDING[block.cropType]?.[stage] ??
-      CROP_STAGE_ASSET_DEFAULT_BOTTOM_PADDING;
-    return cropSize * (0.5 - bottomPadding / CROP_STAGE_ASSET_SIZE);
+    // All seasonal frames end at y=480, including middle-stage spinach and sweet potato.
+    return cropSize * (0.5 - CROP_STAGE_ASSET_DEFAULT_BOTTOM_PADDING / CROP_STAGE_ASSET_SIZE);
   }
   return (
     (block.state === "harvesting" ? 0 : -ui.constructor.TILE_SIZE / 2 - 3) +
@@ -734,32 +735,67 @@ export function formatCountdown(seconds: number): string {
 }
 
 
-export function createCropProgressBar(progress: number): Node {
-  const bar = new Node("CropProgressBar");
-  bar.setPosition(0, -31);
-  bar.addComponent(UITransform).setContentSize(48, 8);
-  drawCropProgressBar(bar, progress);
-  return bar;
+export function getCropCountdownText(block: LandBlock, now = Date.now()): string {
+  const { plantTime, growthDuration } = block;
+  if (plantTime == null || !Number.isFinite(plantTime) ||
+      growthDuration == null || !Number.isFinite(growthDuration) || growthDuration <= 0) {
+    return "--:--";
+  }
+  // LandSystem uses seconds for duration and milliseconds for plantTime.
+  const elapsed = Math.max(0, (now - plantTime) / 1000);
+  return formatCountdown(Math.ceil(growthDuration - elapsed));
 }
 
 
-export function drawCropProgressBar(bar: Node, progress: number) {
-  let bg = bar.getChildByName("ProgressBg");
-  if (!bg) {
-    bg = new Node("ProgressBg");
-    bar.addChild(bg);
-  }
-  fillRoundRect(bg, 48, 6, 3, new Color(88, 70, 42, 95));
+function createCropBubble(
+  ui: any,
+  name: string,
+  skinKey: string,
+  x: number,
+): Node {
+  const bubble = new Node(name);
+  bubble.setPosition(x, 62);
+  // Visual-only: the existing tile owns the input hitbox.
+  const skin = new Node("CropBubbleSkin");
+  skin.addComponent(UITransform).setContentSize(60, 56);
+  skin.setPosition(0, -4);
+  bubble.addChild(skin);
+  ui.applyUiIcon(skinKey, skin);
+  return bubble;
+}
 
-  const pct = Math.max(0, Math.min(100, progress)) / 100;
-  const fillW = Math.max(4, 44 * pct);
-  let fill = bar.getChildByName("ProgressFill");
-  if (!fill) {
-    fill = new Node("ProgressFill");
-    bar.addChild(fill);
+
+function createCropGrowthBubble(ui: any, block: LandBlock): Node {
+  const bubble = createCropBubble(ui, "CropGrowthBubble", "cropGrowthBubble", 17);
+
+  const name = ui.makeLabel(ui.itemName(block.cropType!), 12, new Color(77, 42, 26),
+    true, 0, 6, 43, 15) as Node;
+  name.getComponent(Label)!.overflow = Label.Overflow.SHRINK;
+  name.name = "CropName";
+  bubble.addChild(name);
+  const countdown = ui.makeLabel(getCropCountdownText(block), 11, new Color(92, 55, 32),
+    true, 0, -6, 43, 14) as Node;
+  countdown.name = "CropCountdown";
+  countdown.getComponent(Label)!.overflow = Label.Overflow.SHRINK;
+  bubble.addChild(countdown);
+  return bubble;
+}
+
+
+function createCropHarvestBubble(ui: any, cropType: string): Node {
+  const bubble = createCropBubble(ui, "CropHarvestBubble", "cropHarvestBubble", 26);
+  const iconKey = getCropHarvestIconKey(cropType);
+  const icon: Node = iconKey ? new Node("CropHarvestIcon") : ui.createItemIcon(cropType, 20, true);
+  if (iconKey) {
+    icon.addComponent(UITransform).setContentSize(24, 22);
+    ui.applyUiIcon(iconKey, icon);
   }
-  fill.setPosition(-22 + fillW / 2, 0);
-  fillRoundRect(fill, fillW, 4, 2, new Color(252, 211, 88, 235));
+  icon.name = "CropHarvestIcon";
+  icon.setPosition(0, 7);
+  bubble.addChild(icon);
+  bubble.addChild(ui.makeLabel("收获", 10, new Color(77, 42, 26),
+    true, 0, -9, 29, 13));
+  return bubble;
 }
 
 
@@ -1098,7 +1134,6 @@ export function playPlantingVisualAnimation(visual: Node | null | undefined) {
 export function animateHarvest(
   ui: any,
   blockId: number,
-  cropId: string,
   count: number,
   onComplete?: () => void,
   lightweight = false,
@@ -1113,6 +1148,11 @@ export function animateHarvest(
   if (button) button.interactable = false;
 
   const cropIcon = tile.getChildByName("CropIcon");
+  const harvestBubble = tile.getChildByName("CropHarvestBubble");
+  const hideCrop = () => {
+    if (cropIcon?.isValid) cropIcon.active = false;
+    if (harvestBubble?.isValid) harvestBubble.active = false;
+  };
   if (cropIcon) {
     tween(cropIcon)
       .to(
@@ -1125,38 +1165,22 @@ export function animateHarvest(
         { position: new Vec3(0, 34, 0), scale: new Vec3(0.72, 0.72, 1) },
         { easing: "quadIn" },
       )
-      .call(() => {
-        if (cropIcon.isValid) cropIcon.active = false;
-      })
+      .call(hideCrop)
       .start();
+  } else {
+    hideCrop();
   }
 
   if (lightweight) {
     tween(tile)
       .delay(0.24)
-      .call(() => onComplete?.())
+      .call(() => {
+        hideCrop();
+        onComplete?.();
+      })
       .start();
     return;
   }
-
-  const rewardIcon = ui.createItemIcon(cropId, 30);
-  rewardIcon.name = "HarvestRewardIcon";
-  rewardIcon.setPosition(-12, 12);
-  rewardIcon.setScale(new Vec3(0.55, 0.55, 1));
-  tile.addChild(rewardIcon);
-  tween(rewardIcon)
-    .to(
-      0.14,
-      { position: new Vec3(-16, 30, 0), scale: new Vec3(1, 1, 1) },
-      { easing: "backOut" },
-    )
-    .to(
-      0.26,
-      { position: new Vec3(-22, 46, 0), scale: new Vec3(0.88, 0.88, 1) },
-      { easing: "quadOut" },
-    )
-    .call(() => rewardIcon.destroy())
-    .start();
 
   const amount = ui.makeLabel(
     `+${count}`,

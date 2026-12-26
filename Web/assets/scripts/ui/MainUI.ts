@@ -31,6 +31,7 @@ export class MainUI extends Component {
     private seasonVisualKey = '';
     private seasonEffectTimer = 0;
     private landRoot!: Node;
+    private workshopRoot!: Node;
     private pastureRoot!: Node;
     private bubbleRoot!: Node;
     private dialogRoot!: Node;
@@ -39,7 +40,7 @@ export class MainUI extends Component {
     private landTiles: Node[] = [];
     private pastureTiles: Node[] = [];
     private worldSwitchButton!: Node;
-    private activeWorld: 'farm' | 'pasture' = 'farm';
+    private activeWorld: 'farm' | 'pasture' | 'workshop' = 'farm';
     private worldSwitching = false;
     private selectedSeedId: string | null = null;
     private activeBubbleLandId = -1;
@@ -77,6 +78,8 @@ export class MainUI extends Component {
     private static readonly LAND_UNLOCK_DIAMOND = 10;
     private static readonly BOTTOM_NAV_HEIGHT = 66;
 
+    private previewTools?: ReturnType<typeof MainUIScene.mountPreviewTools>;
+    private farmGuide?: ReturnType<typeof MainUIScene.createFarmGuide>;
     start() {
         this.createBackground();
         this.createTopBar();
@@ -86,12 +89,20 @@ export class MainUI extends Component {
         this.createBottomNav();
         this.createPanels();
         this.createShopEntry();
+        MainUIScene.createCatalogEntry(this);
         this.createDailySignInEntry();
         this.refreshBoostEntries();
+        this.farmGuide = MainUIScene.createFarmGuide(this);
         this.createDialogRoot();
         this.createBubbleRoot();
         this.bindEvents();
+        MainUIEvents.syncGameDay(this);
         this.refreshAll();
+        this.previewTools = MainUIScene.mountPreviewTools(this);
+    }
+
+    lateUpdate(dt: number) {
+        this.farmGuide?.update(dt);
     }
 
     update(dt: number) {
@@ -99,6 +110,8 @@ export class MainUI extends Component {
         this.progressRefreshTimer += dt;
         if (this.progressRefreshTimer < 0.16) return;
         this.progressRefreshTimer = 0;
+        this.previewTools?.refresh();
+        MainUIEvents.syncGameDay(this);
 
         LandSystem.getInstance()
             .getAllBlocks()
@@ -108,6 +121,7 @@ export class MainUI extends Component {
         this.updateLivestockDialogProgress();
         this.updateProductionSceneDialog();
 
+        if (this.workshopRoot?.active) this.workshopRoot.emit("workshop-tick");
         if (this.panels.craft?.active && CraftSystem.getInstance().getActiveCraftCount() > 0) {
             this.updateCraftProgressViews();
         }
@@ -116,6 +130,7 @@ export class MainUI extends Component {
     }
 
     onDestroy() {
+        this.previewTools?.dispose();
         MainUIScene.disposeSeasonalEffects(this);
     }
 
@@ -130,7 +145,7 @@ export class MainUI extends Component {
     private createLandArea() { return MainUIScene.createLandArea(this); }
     private createShovelEntry() { return MainUIScene.createShovelEntry(this); }
     private setShovelMode(active: boolean) { return MainUIScene.setShovelMode(this, active); }
-    private switchWorld(target?: 'farm' | 'pasture') { return MainUIScene.switchWorld(this, target); }
+    private switchWorld(target?: 'farm' | 'pasture' | 'workshop') { return MainUIScene.switchWorld(this, target); }
     private layoutLandArea() { return MainUIScene.layoutLandArea(this); }
     private getLandGridSize(): { width: number; height: number } { return MainUIScene.getLandGridSize(this); }
     private createBottomNav() { return MainUIScene.createBottomNav(this); }
@@ -215,6 +230,7 @@ export class MainUI extends Component {
     private toast(text: string) { return MainUIDialogs.toast(this, text); }
 
     private bindEvents() { return MainUIEvents.bindEvents(this); }
+    private refreshLevel() { MainUIEvents.refreshLevel(this); }
     private refreshAll() { return MainUIEvents.refreshAll(this); }
     private refreshTopBar() { return MainUIEvents.refreshTopBar(this); }
     private updateCraftProgressViews() { return MainUIEvents.updateCraftProgressViews(this); }
@@ -226,26 +242,6 @@ export class MainUI extends Component {
     private applyUiIcon(name: string, node: Node) { applyUiIcon(name, node); }
     private itemName(itemId: string): string { return getItemDisplayName(itemId); }
     private recipeName(recipe: RecipeDef | undefined): string { return getRecipeDisplayName(recipe); }
-    private catalogLevel(item: ItemDef): number {
-        switch (item.category) {
-            case ItemCategory.CROP:
-            case ItemCategory.PROCESSED:
-            case ItemCategory.FOOD:
-                return item.unlockLevel;
-            case ItemCategory.BUILDING:
-                return item.unlockLevel + 3;
-            case ItemCategory.DECORATION:
-                return item.unlockLevel + 4;
-            case ItemCategory.TOOL:
-                return item.unlockLevel + 5;
-            case ItemCategory.SPECIAL:
-                return item.unlockLevel + 6;
-            case ItemCategory.AD_REWARD:
-                return item.unlockLevel + 7;
-            default:
-                return item.unlockLevel;
-        }
-    }
     private categoryName(category: ItemCategory): string {
         switch (category) {
             case ItemCategory.CROP: return '农产品';

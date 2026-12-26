@@ -1,9 +1,9 @@
 import { Button, Color, Graphics, Label, Node, tween, UITransform, Vec3 } from "cc";
 import { LandSystem } from "../../../systems/LandSystem";
 import { showPastureProductionSpeedUp } from "../farm/MainUICropSpeedUp";
-import { bindTaskStylePressFeedback, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
+import { setImageProgress, bindTaskStylePressFeedback, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
 import { FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_SOURCE_HEIGHT, interiorSourceXToDialog, interiorSourceYToDialog } from "../farm/MainUILandShared";
-import { drawBarnActionButtonSurface, drawLivestockPortrait, drawLivestockStatusCard, drawLivestockTimeChip, LIVESTOCK_HUD } from "./MainUIRoomControls";
+import { syncPartnerRest, drawBarnActionButtonSurface, drawLivestockPortrait, drawLivestockStatusCard, drawLivestockTimeChip, LIVESTOCK_HUD } from "./MainUIRoomControls";
 
 const NESTS = [
   { x: 187, floorY: 730, name: "小白", art: "chickenHenWhite" },
@@ -33,21 +33,20 @@ const ACTION_W = (HUD_W - ACTION_GAP) / 2;
 const ACTION_X = (ACTION_W + ACTION_GAP) / 2;
 const COOP_FUNCTIONAL_TOP = 650;
 const COOP_FOREGROUND_TOP = 720;
-const HEN_FOOT_OFFSET = 28;
+const STANDING_SIZE = 80;
+const HEN_FOOT_OFFSET = 35;
 // Waiting feet sit on the boards, behind the two floor troughs.
 const WAITING_FOOT_Y = [415, 415, 413] as const;
 const floorActorY = (footY: number) => HEIGHT / 2 - footY + HEN_FOOT_OFFSET;
-// Approved actor frame was registered at game y=270..352. Keep the whole
-// painted silhouette and its near-straw cut in one frame per count.
-const BROODING_DISPLAY_CENTER_Y = 311;
-const BROODING_DISPLAY_W = 89;
-const BROODING_DISPLAY_H = 82;
+// Keep the egg row just inside the front straw lip at y=332 for every count.
+const BROODING_DISPLAY_CENTER_Y = 298.5;
+const BROODING_DISPLAY_W = 76;
+const BROODING_DISPLAY_H = 67;
 
 type Production = ReturnType<LandSystem["getLivestockSlotProduction"]>;
 type Actions = {
   collectAll: (source: Node) => void;
   collect: (id: number, source: Node) => void;
-  join: (id: number) => void;
 };
 type NestView = {
   anchor: Node; hen: Node; henTap: Node; nestX: number; occupiedX: number; nestY: number;
@@ -124,33 +123,36 @@ function syncNestPaint(ui: any, nest: Pick<NestView, "hen" | "clutchCount">, id:
   ui.applyUiIcon(`chickenNestPaint${id}_${next}`, nest.hen);
 }
 
-function updateCard(room: Coop, id: number, state: Production, nextId?: number) {
+function updateCard(room: Coop, id: number, state: Production) {
   const v = room.views[id];
   const count = state?.producedCount || 0;
   const seconds = state?.remaining || 0;
   const selected = room.selected === id;
   const arriving = room.arrivingId === id;
-  const canJoin = !state && id === nextId;
+  const waiting = !!state && !state.hiredUntil;
+  const canJoin = waiting;
+  const expiring = !!state?.active && state.hiredUntil - Date.now() < 21600000;
   const ready = !!state?.ready;
-  const styleKey = [!!state, selected, canJoin, ready, arriving].join(":");
+  const styleKey = [!!state, selected, canJoin, ready, arriving, expiring, state?.active, !!state?.hiredUntil].join(":");
   if (v.styleKey !== styleKey) {
     v.styleKey = styleKey;
     // The floor is the invitation state, never a production state.
-    const showHen = !!state || canJoin || arriving;
+    const showHen = !!state?.hiredUntil || canJoin || arriving;
     if (v.hen.active !== showHen) v.hen.active = showHen;
-    if (v.henTap.active !== canJoin) v.henTap.active = canJoin;
+    v.henTap.active = canJoin;
     if (showHen && !arriving) {
-      const layer = state ? room.actors : room.arrivalLayer;
-      const x = state ? v.occupiedX : v.nestX;
-      const y = state ? HEIGHT / 2 - BROODING_DISPLAY_CENTER_Y : floorActorY(WAITING_FOOT_Y[id]);
+      const brooding = !!state?.hiredUntil;
+      const layer = brooding ? room.actors : room.arrivalLayer;
+      const x = brooding ? v.occupiedX : v.nestX;
+      const y = brooding ? HEIGHT / 2 - BROODING_DISPLAY_CENTER_Y : floorActorY(WAITING_FOOT_Y[id]);
       // Change pose only on entry/exit, independent of clutch size or timers.
-      if (v.isBrooding !== !!state) {
-        v.isBrooding = !!state;
+      if (v.isBrooding !== brooding) {
+        v.isBrooding = brooding;
         v.hen.getComponent(UITransform)!.setContentSize(
-          state ? BROODING_DISPLAY_W : 46,
-          state ? BROODING_DISPLAY_H : 56,
+          brooding ? BROODING_DISPLAY_W : STANDING_SIZE,
+          brooding ? BROODING_DISPLAY_H : STANDING_SIZE,
         );
-        if (!state) {
+        if (!brooding) {
           v.clutchCount = undefined;
           room.ui.applyUiIcon(NESTS[id].art, v.hen);
         }
@@ -159,19 +161,19 @@ function updateCard(room: Coop, id: number, state: Production, nextId?: number) 
       if (v.hen.position.x !== x || v.hen.position.y !== y) v.hen.setPosition(x, y);
     }
 
-    const showPortrait = !!state || canJoin || arriving;
+    const showPortrait = showHen;
     if (v.portrait.active !== showPortrait) v.portrait.active = showPortrait;
     if (v.emptyNest.active === showPortrait) v.emptyNest.active = !showPortrait;
-    v.timeChip.active = !!state;
-    v.price.node.active = !state;
+    v.timeChip.active = !!state?.hiredUntil;
+    v.price.node.active = !state?.hiredUntil;
     drawLivestockTimeChip(v.timeChip, TIME_W, ready);
-    v.eggIcon.active = !!state;
-    if (v.tally.node.parent) v.tally.node.parent.active = !!state;
+    v.eggIcon.active = !!state?.hiredUntil;
+    if (v.tally.node.parent) v.tally.node.parent.active = !!state?.hiredUntil;
     drawLivestockStatusCard(v.card, CARD_W, !state ? "locked" : selected ? "selected" : "idle");
     drawLivestockPortrait(v.medallion, selected && !!state);
     v.name.string = NESTS[id].name;
-    v.status.string = !state ? arriving ? "入住中" : canJoin ? "可加入" : "待加入" : ready ? "可收蛋" : "产蛋中";
-    v.status.color = ready ? READY : MUTED;
+    v.status.string = arriving ? "入住中" : canJoin ? "可雇佣" : ready ? "可收蛋" : state?.active ? "产蛋中" : "休息中";
+    v.status.color = expiring ? new Color(207,85,12) : ready ? READY : MUTED;
     fillRoundRect(v.badge, 33, 14, 7, ready ? new Color(250, 206, 113) :
       canJoin ? new Color(250, 226, 177) : state ? new Color(234, 235, 190) : new Color(233, 219, 191));
   }
@@ -179,41 +181,31 @@ function updateCard(room: Coop, id: number, state: Production, nextId?: number) 
   const key = [styleKey, count, seconds].join(":");
   if (v.signature === key) return;
   v.signature = key;
-  if (state) syncNestPaint(room.ui, v, id, count);
-  if (state) {
+  syncPartnerRest(v.hen, !arriving && !!state?.hiredUntil && !state.active, "hen", id === 2 ? -1 : 1);
+  if (state?.hiredUntil) syncNestPaint(room.ui, v, id, count);
+  if (state?.hiredUntil) {
     const full = count >= EGG_CAPACITY;
-    v.clock.active = !full;
-    v.detail.string = full ? "已满" : seconds + " 秒";
+    v.clock.active = !full && state.active;
+    v.detail.string = full ? "已满" : !state.active ? "—" : seconds < 60 ? seconds + " 秒" :
+      Math.floor(seconds/60)+":"+("0"+seconds%60).slice(-2);
     v.detail.node.setPosition(full ? 0 : 6, 0);
     v.detail.color = ready ? READY : AMBER;
   } else {
-    v.price.string = arriving ? NESTS[id].name + "正在入住" : canJoin ? LandSystem.getInstance().getLivestockSlotUnlockCost(id) + " 金" : "依序加入";
+    v.price.string = arriving ? NESTS[id].name + "正在入住" : "点击雇佣";
   }
   v.tally.string = state ? count + "/" + EGG_CAPACITY : "";
-  const g = v.progress.getComponent(Graphics) || v.progress.addComponent(Graphics);
-  g.clear();
-  if (!state) return;
-  const ratio = count === EGG_CAPACITY ? 1
-    : Math.max(0, Math.min(1, 1 - seconds / (state.duration / EGG_CAPACITY)));
-  const w = BAR_W * ratio;
-  if (w > 0) {
-    g.fillColor = ready ? new Color(231, 151, 55) : new Color(156, 179, 74);
-    g.roundRect(-BAR_W / 2, -2, w, 4, Math.min(2, w / 2));
-    g.fill();
-  }
+  const ratio = !state ? 0 : count === EGG_CAPACITY ? 1
+    : 1 - seconds / (state.duration / EGG_CAPACITY);
+  setImageProgress(v.progress, BAR_W, 5, ratio, ready ? "gold" : "green", "ProgressFill");
 }
 
 function handleSelectCard(dialog: Node, room: Coop, id: number) {
   if (!dialog.isValid || (dialog as any).__closing) return;
-  if (slotState(room, id)) {
-    room.selected = id;
-    refreshChickenRoom(dialog, true);
-    return;
-  }
-  if (room.arrivingId !== undefined) return;
-  const next = LandSystem.getInstance().getLivestockSlots(room.buildingId).find(s => !s.unlocked);
-  if (next?.id === id) room.controls.join(id);
-  else room.ui.toast("请先迎接前一位成员");
+  const state = slotState(room,id);
+  if (room.arrivingId !== undefined || !state) return;
+  if (!state.hiredUntil) { (dialog as any).__partnerMenu(id); return; }
+  room.selected = id;
+  refreshChickenRoom(dialog, true);
 }
 
 function architectureBand(ui: any, dialog: Node, name: string, key: string, top: number, bottom: number) {
@@ -232,7 +224,7 @@ export function mountChickenRoom(ui: any, dialog: Node, buildingId: number, cont
   const markers = node(dialog, "CoopInteractionMarkers", WIDTH, HEIGHT);
   const hud = node(dialog, "CoopInteractionAndHUD", HUD_W, 106, 0, LIVESTOCK_HUD.y);
   const pointer = node(markers, "CoopSelectedPointer", 15, 18);
-  const cursor = art(ui, pointer, "CoopPointerArt", "barnCowSelectionPointer", 15, 18);
+  const cursor = art(ui, pointer, "CoopPointerArt", "chickenSelectionPointer", 15, 18);
   tween(cursor).bindNodeState(true).repeatForever(tween<Node>()
     .to(0.48, { position: new Vec3(0, 4, 0) }, { easing: "sineInOut" })
     .to(0.48, { position: Vec3.ZERO }, { easing: "sineInOut" })).start();
@@ -241,7 +233,7 @@ export function mountChickenRoom(ui: any, dialog: Node, buildingId: number, cont
     const y = interiorSourceYToDialog(nest.floorY);
     const nestY = y + HEN_FOOT_OFFSET;
     const occupiedX = x;
-    const hen = art(ui, actors, `CoopHen_${id}`, nest.art, 46, 56, occupiedX, nestY);
+    const hen = art(ui, actors, `CoopHen_${id}`, nest.art, STANDING_SIZE, STANDING_SIZE, occupiedX, nestY);
     const eggOrigin = node(markers, `CoopEggOrigin_${id}`, 1, 1, x, interiorSourceYToDialog(708));
     const henTap = node(markers, `CoopHenTap_${id}`, 50, 52, x, floorActorY(WAITING_FOOT_Y[id]));
     henTap.active = false;
@@ -254,19 +246,30 @@ export function mountChickenRoom(ui: any, dialog: Node, buildingId: number, cont
       const state = slotState(room, id);
       handleSelectCard(dialog, room, id);
       if (state?.ready) room.controls.collect(id, eggOrigin);
+      else if (state?.hiredUntil && !state.active) (dialog as any).__partnerMenu(id);
     });
     const cx = (id - 1) * CARD_STEP;
     const card = node(hud, "CoopCard_" + id, CARD_W, LIVESTOCK_HUD.cardHeight, cx, LIVESTOCK_HUD.cardY);
     const medallion = node(card, "PortraitMedallion", 26, 26, -28, 0);
-    const portrait = art(ui, medallion, "HenPortrait", nest.art, 19, 23);
+    const portrait = art(ui, medallion, "HenPortrait", nest.art, 23, 23);
     const emptyNest = art(ui, medallion, "EmptyNest", "chickenEmptyStrawNest", 22, 13);
+    tap(medallion, () => {
+      if (room.arrivingId !== undefined) return;
+      if (slotState(room,id)) (dialog as any).__partnerMenu(id);
+      else handleSelectCard(dialog,room,id);
+    });
     const name = text(ui, card, "HenName", "", 9, -5, 6, 25);
     const badge = node(card, "StatusBadge", 33, 14, 25, 6);
     const status = text(ui, badge, "Status", "", 8, 0, 0, 33);
     const track = node(card, "ProgressTrack", BAR_W, 5, 12, -9);
-    fillRoundRect(track, BAR_W, 5, 3, new Color(178, 131, 82, 97));
-    const progress = node(track, "ProgressFill", BAR_W, 4);
-    tap(card, () => handleSelectCard(dialog, room, id));
+    const progress = track;
+    tap(card, () => {
+      if (room.arrivingId !== undefined) return;
+      const state=slotState(room,id);
+      if (state?.hiredUntil && (room.selected===id || !state.active)) {
+        (dialog as any).__partnerMenu(id);
+      } else handleSelectCard(dialog,room,id);
+    });
     bindTaskStylePressFeedback(card);
 
     const detailRow = node(hud, "CoopDetail_" + id, 84, 15, cx, LIVESTOCK_HUD.detailY);
@@ -304,10 +307,7 @@ export function mountChickenRoom(ui: any, dialog: Node, buildingId: number, cont
     const tallyChip = node(detailRow, "EggChip", 32, 15, 24, 0);
     fillRoundRect(tallyChip, 32, 15, 7, new Color(235, 235, 190, 228));
     strokeRoundRect(tallyChip, 32, 15, 7, new Color(184, 169, 108), 0.8);
-    const eggIcon: Node = ui.createItemIcon("egg", 10, true);
-    eggIcon.name = "ReadyEgg";
-    eggIcon.setPosition(-9, 0);
-    tallyChip.addChild(eggIcon);
+    const eggIcon = art(ui, tallyChip, "ReadyEgg", "coopEgg", 10, 10, -9, 0);
     const tally = text(ui, tallyChip, "EggValue", "", 9, 5, 0, 19);
     return { anchor: eggOrigin, hen, henTap, nestX: x, occupiedX, nestY, card, medallion, portrait, emptyNest,
       name, badge, status, timeChip: time, detail, price, clock, eggIcon, tally, progress };
@@ -318,7 +318,10 @@ export function mountChickenRoom(ui: any, dialog: Node, buildingId: number, cont
   const collectAll = addAction(ui, hud, "CoopCollectAll", eggBasket, ACTION_X, LIVESTOCK_HUD.actionY, () => {
     room.controls.collectAll(collectAll.root);
   });
-  const collect = addAction(ui, hud, "CoopCollect", ui.createItemIcon("egg", 19, true), -ACTION_X, LIVESTOCK_HUD.actionY, () => {
+  const singleEgg = new Node("CollectEgg");
+  singleEgg.addComponent(UITransform).setContentSize(19, 19);
+  ui.applyUiIcon("coopEgg", singleEgg);
+  const collect = addAction(ui, hud, "CoopCollect", singleEgg, -ACTION_X, LIVESTOCK_HUD.actionY, () => {
     if (slotState(room, room.selected)?.ready) room.controls.collect(room.selected, views[room.selected].anchor);
   });
   const room: Coop = { ui, buildingId, controls, views, selected: 0, pointer, collectAll, collect, nextRefresh: 0, actors, arrivalLayer };
@@ -380,13 +383,12 @@ export function refreshChickenRoom(dialog: Node, immediate = false): boolean {
   const now = Date.now();
   if (!immediate && now < room.nextRefresh) return true;
   room.nextRefresh = now + 500;
-  const next = LandSystem.getInstance().getLivestockSlots(room.buildingId).find(slot => !slot.unlocked);
-  room.views.forEach((_, id) => updateCard(room, id, slotState(room, id), room.arrivingId === undefined ? next?.id : undefined));
+  room.views.forEach((_, id) => updateCard(room, id, slotState(room, id)));
   const nest = NESTS[room.selected];
   const state = slotState(room, room.selected);
-  room.pointer.active = !!state;
+  room.pointer.active = !!state?.hiredUntil;
   const x = interiorSourceXToDialog(nest.x);
-  const y = interiorSourceYToDialog(nest.floorY) + 64;
+  const y = interiorSourceYToDialog(nest.floorY) + 71;
   if (room.pointer.position.x !== x || room.pointer.position.y !== y) room.pointer.setPosition(x, y);
   const anyReady = room.views.some((_, id) => !!slotState(room, id)?.ready);
   setAction(room.collectAll, "全窝收蛋", anyReady, anyReady);

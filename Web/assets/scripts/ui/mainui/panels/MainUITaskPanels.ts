@@ -1,5 +1,6 @@
 /** Extracted from MainUIPanels.ts; preserves the original UI behavior. */
 import {
+  BlockInputEvents,
   Button,
   Color,
   Graphics,
@@ -8,6 +9,7 @@ import {
   Mask,
   Node,
   ScrollView,
+  Sprite,
   UIOpacity,
   UITransform,
   Vec2,
@@ -75,9 +77,17 @@ export function renderTaskPanel(ui: any) {
 }
 
 
+const taskUpdates = new WeakMap<Node, () => boolean>();
+const taskBadgeUpdates = new WeakMap<Node, () => void>();
+
 export function refreshTaskCategoryContent(ui: any, body?: Node) {
   body = body || ui.panels.task?.getChildByName("Body");
   if (!body) return;
+  const current = body.getChildByName("TaskListViewport");
+  if (current && taskUpdates.get(current)?.()) {
+    taskBadgeUpdates.get(body)?.();
+    return;
+  }
   const removable = body.children.filter(
     (child) =>
       child.name === "TaskCategoryTabsImage" ||
@@ -141,7 +151,7 @@ export function renderDailySignInPanel(ui: any) {
   summary.addChild(summaryValue);
   summary.addChild(
     ui.makeLabel(
-      "每天登录农场，好礼不间断",
+      gm.isDailySignInClaimable() ? "点击下方按钮领取今日奖励" : "每天登录农场，好礼不间断",
       12,
       new Color(154, 100, 58),
       false,
@@ -177,56 +187,10 @@ export function renderDailySignInPanel(ui: any) {
         y,
         claimed,
         current,
-        claimable && current,
         reward.day === missedDay,
       ),
     );
   });
-
-  const button = new Node("DailySignInClaimButton");
-  button.setPosition(0, -178);
-  button.addComponent(UITransform).setContentSize(154, 62);
-  const buttonVisual = new Node("DailySignInButtonVisual");
-  setTextButtonVisual(
-    ui, buttonVisual, claimable ? "amber" : "confirm",
-    claimable ? "领取今日奖励" : "今日已签到", 150, 69, 17,
-  );
-  button.addChild(buttonVisual);
-  if (claimable) {
-    button
-      .addComponent(Button)
-      .node.on(Node.EventType.TOUCH_END, (event: any) => {
-        event?.stopPropagation?.();
-        const rewardStartWorld = button.worldPosition.clone();
-        const reward = gm.claimDailySignIn();
-        if (!reward) return;
-        const rewardAnimated = animateRewardsToInventory(
-          ui,
-          [
-            {
-              icon:
-                reward.type === "item" && reward.itemId
-                  ? reward.itemId
-                  : reward.type,
-              iconType: reward.type === "item" ? "item" : "ui",
-              count: reward.count,
-            },
-          ],
-          rewardStartWorld,
-        );
-        tween(button)
-          .to(0.08, { scale: new Vec3(0.94, 0.94, 1) }, { easing: "quadOut" })
-          .to(0.16, { scale: new Vec3(1.06, 1.06, 1) }, { easing: "backOut" })
-          .call(() => {
-            if (!rewardAnimated) {
-              ui.toast(`签到成功：${reward.label} x${reward.count}`);
-            }
-            updateDailySignInClaimedState(ui, body, reward.day, button);
-          })
-          .start();
-      });
-  }
-  body.addChild(button);
 
   const footer = new Node("SignInFooterHint");
   footer.setPosition(0, -226);
@@ -251,8 +215,163 @@ export function renderDailySignInPanel(ui: any) {
     ),
   );
   body.addChild(footer);
+
+  const button = new Node("DailySignInClaimButton");
+  button.setPosition(0, -178);
+  button.addComponent(UITransform).setContentSize(154, 62);
+  const buttonVisual = new Node("DailySignInButtonVisual");
+  setTextButtonVisual(
+    ui, buttonVisual, claimable ? "amber" : "confirm",
+    claimable ? "领取今日奖励" : "今日已签到", 150, 69, 17,
+  );
+  button.addChild(buttonVisual);
+  if (claimable) {
+    const shade = new Node("SignInShade");
+    const bounds = shade.addComponent(UITransform);
+    const paint = shade.addComponent(Graphics);
+    shade.addComponent(BlockInputEvents);
+    const layout = () => {
+      // The feature panel is bottom aligned and scaled; undo both in its own space.
+      const vs = view.getVisibleSize();
+      const w = vs.width / panel.scale.x, h = vs.height / panel.scale.y;
+      shade.setPosition(-panel.position.x / panel.scale.x,-panel.position.y / panel.scale.y);
+      bounds.setContentSize(w,h);
+      paint.clear();
+      paint.fillColor = new Color(0,0,0,152);
+      paint.rect(-w/2,-h/2,w,h);
+      paint.fill();
+    };
+    shade.on("sign-layout",layout);
+    layout();
+    body.addChild(shade);
+    const hit = new Node("SignInTodayHit");
+    hit.setPosition(0,0);
+    hit.addComponent(UITransform).setContentSize(138,189);
+    shade.addChild(hit);
+    focusSignInDay(ui,shade,displayDay);
+    const fade = shade.addComponent(UIOpacity);
+    fade.opacity = 0;
+    hit.setScale(.82, .82, 1);
+    tween(fade).bindNodeState(true).to(.78, { opacity: 255 }, { easing: "sineInOut" }).start();
+    tween(hit).bindNodeState(true).to(.84, { scale: Vec3.ONE }, { easing: "sineInOut" }).start();
+    let claiming = false;
+    let dismissed = false;
+    // The focus card is decorative. Only the explicit claim button is above the shade.
+    shade.on(Node.EventType.TOUCH_END, (event: any) => {
+      event?.stopPropagation?.();
+      if (claiming || dismissed) return;
+      dismissed = true;
+      shade.name = "SignInShadeClosing";
+      Tween.stopAllByTarget(fade);
+      tween(fade).bindNodeState(true).to(.16, { opacity: 0 }).call(() => {
+        shade.active = false;
+        shade.removeFromParent();
+        shade.destroy();
+      }).start();
+    });
+    const claim = () => {
+      if (claiming || !body.isValid || !body.activeInHierarchy) return;
+      claiming = true;
+      const origin = (dismissed ? button : hit).worldPosition.clone();
+      const reward = gm.claimDailySignIn();
+      if (!reward) { claiming=false; return; }
+      if (!dismissed) focusSignInDay(ui, shade, reward.day, reward);
+      const makeUp = body.getChildByName("DailySignInMakeUpAction");
+      if (makeUp) makeUp.active = false;
+      updateDailySignInClaimedState(ui,body,reward.day,button);
+      const subtitle = summary.children[1]?.getComponent(Label);
+      if (subtitle) subtitle.string = "签到成功，获得"+reward.label+" ×"+reward.count;
+      tween(button).bindNodeState(true)
+        .to(.08,{scale:new Vec3(.93,.93,1)})
+        .to(.24,{scale:Vec3.ONE},{easing:"backOut"}).start();
+      animateRewardsToInventory(ui,[{
+        icon:reward.itemId || reward.type,
+        iconType:reward.itemId ? "item" : "ui",count:reward.count,
+      }],origin,{hold:.48,duration:.65});
+    };
+    bindCatalogPressFeedback(button,buttonVisual);
+    button.addComponent(Button).node.on(Button.EventType.CLICK,claim);
+  }
+  body.addChild(button);
 }
 
+function focusSignInDay(ui: any, shade: Node, day: number, granted?: DailySignInReward) {
+  const hit = shade.getChildByName("SignInTodayHit")!;
+  const old = hit.getChildByName("SignInFocusCard");
+  if (old) {
+    Tween.stopAllByTarget(old);
+    old.removeFromParent();
+    old.destroy();
+  }
+  // Render the reward at its display size, independently of the seven grid cells.
+  const reward = granted || DAILY_SIGN_IN_REWARDS[day-1];
+  const card = new Node("SignInFocusCard");
+  card.addComponent(UITransform).setContentSize(138,189);
+  card.setPosition(0,0);
+  hit.addChild(card);
+  const face = (name: string, key: string) => {
+    const node = new Node(name);
+    node.addComponent(UITransform).setContentSize(138,189);
+    ui.applyUiIcon(key,node);
+    card.addChild(node);
+    return node;
+  };
+  const front = face("SignInFront","signFocusFront");
+  const ink = new Color(101,52,19);
+  front.addChild(ui.makeLabel("第"+day+"天",17,ink,true,0,68,78,23));
+  const icon = reward.itemId ? ui.createItemIcon(reward.itemId,60,true) : new Node("RewardIcon");
+  if (!reward.itemId) {
+    icon.addComponent(UITransform).setContentSize(70,70);
+    ui.applyUiIcon(reward.type,icon);
+  }
+  icon.setPosition(-1,1);
+  front.addChild(icon);
+  const caption = reward.label+" ×"+reward.count;
+  front.addChild(ui.makeLabel(caption,reward.label.length>3 ? 13 : 15,ink,true,0,-63,98,24));
+  if (granted) {
+    addSignInMark(card,48,44);
+    stampSignInCard(card);
+    return;
+  }
+  const back = face("SignInBack","signFocusBack");
+  back.active = false;
+  const edge = new Vec3(.025,1,1);
+  tween(card).bindNodeState(true).repeatForever(
+    tween().delay(1.45)
+      .to(.22,{scale:edge},{easing:"quadIn"})
+      .call(()=>{front.active=false;back.active=true;})
+      .to(.20,{scale:Vec3.ONE},{easing:"quadOut"})
+      .to(.20,{scale:edge},{easing:"quadIn"})
+      .call(()=>{back.active=false;front.active=true;})
+      .to(.22,{scale:Vec3.ONE},{easing:"quadOut"}),
+  ).start();
+}
+
+function addSignInMark(card: Node, x: number, y: number) {
+  const mark = new Node("ClaimedMark");
+  mark.setPosition(x, y);
+  const g = mark.addComponent(Graphics);
+  g.fillColor = new Color(105, 180, 79, 255);
+  g.circle(0, 0, 9);
+  g.fill();
+  g.strokeColor = new Color(255, 250, 225, 255);
+  g.lineWidth = 2;
+  g.moveTo(-4, 0);
+  g.lineTo(-1, -3);
+  g.lineTo(5, 4);
+  g.stroke();
+  card.addChild(mark);
+}
+
+function stampSignInCard(card: Node) {
+  const mark = card.getChildByName("ClaimedMark");
+  if (!mark) return;
+  mark.setScale(2.6,2.6,1);
+  mark.angle = -22;
+  tween(mark).bindNodeState(true)
+    .to(.18,{scale:new Vec3(.84,.84,1),angle:4},{easing:"quadIn"})
+    .to(.20,{scale:Vec3.ONE,angle:0},{easing:"backOut"}).start();
+}
 
 export function createDailySignInCard(
   ui: any,
@@ -261,7 +380,6 @@ export function createDailySignInCard(
   y: number,
   claimed: boolean,
   current: boolean,
-  animateCurrent: boolean,
   missed = false,
 ): Node {
   const card = new Node(`SignInDay_${reward.day}`);
@@ -330,19 +448,7 @@ export function createDailySignInCard(
   );
 
   if (claimed) {
-    const mark = new Node("ClaimedMark");
-    mark.setPosition(23, 36);
-    const g = mark.addComponent(Graphics);
-    g.fillColor = new Color(105, 180, 79, 255);
-    g.circle(0, 0, 9);
-    g.fill();
-    g.strokeColor = new Color(255, 250, 225, 255);
-    g.lineWidth = 2;
-    g.moveTo(-4, 0);
-    g.lineTo(-1, -3);
-    g.lineTo(5, 4);
-    g.stroke();
-    card.addChild(mark);
+    addSignInMark(card,23,36);
   }
   if (current) {
     const glow = new Node("CurrentDayGlow");
@@ -352,34 +458,6 @@ export function createDailySignInCard(
     glowGraphics.roundRect(-38, -58, 76, 116, 11);
     glowGraphics.stroke();
     card.addChild(glow);
-    if (animateCurrent) {
-      tween(card)
-        .repeatForever(
-          tween()
-            .to(
-              0.9,
-              { position: new Vec3(x, y + 4, 0) },
-              { easing: "quadInOut" },
-            )
-            .to(0.9, { position: new Vec3(x, y, 0) }, { easing: "quadInOut" }),
-        )
-        .start();
-      tween(glow)
-        .repeatForever(
-          tween()
-            .to(
-              0.9,
-              { scale: new Vec3(1.04, 1.04, 1) },
-              { easing: "quadInOut" },
-            )
-            .to(
-              0.9,
-              { scale: new Vec3(0.98, 0.98, 1) },
-              { easing: "quadInOut" },
-            ),
-        )
-        .start();
-    }
   }
   return card;
 }
@@ -392,7 +470,7 @@ export function addDailySignInMakeUpAction(
   missedDay: number,
 ) {
   const action = new Node("DailySignInMakeUpAction");
-  action.setPosition(108, 0);
+  action.setPosition(108, summary.position.y);
   action.addComponent(UITransform).setContentSize(82, 38);
   fillRoundRect(action, 82, 38, 10, new Color(242, 190, 132, 255));
   strokeRoundRect(action, 82, 38, 10, new Color(159, 91, 47, 235), 1.8);
@@ -442,7 +520,7 @@ export function addDailySignInMakeUpAction(
       }
       updateDailySignInAfterMakeUp(ui, body, summary, missedDay);
     });
-  summary.addChild(action);
+  body.addChild(action);
 }
 
 
@@ -452,7 +530,6 @@ export function replaceDailySignInCardState(
   day: number,
   claimed: boolean,
   current: boolean,
-  animateCurrent: boolean,
 ) {
   const oldCard = body.getChildByName(`SignInDay_${day}`);
   const reward = DAILY_SIGN_IN_REWARDS[day - 1];
@@ -469,7 +546,6 @@ export function replaceDailySignInCardState(
     y,
     claimed,
     current,
-    animateCurrent,
   );
   const index = oldCard.getSiblingIndex();
   oldCard.removeFromParent();
@@ -485,12 +561,14 @@ export function updateDailySignInAfterMakeUp(
   summary: Node,
   missedDay: number,
 ) {
-  replaceDailySignInCardState(ui, body, missedDay, true, false, false);
+  replaceDailySignInCardState(ui, body, missedDay, true, false);
   const nextDay = GameManager.getInstance().getDailySignInDisplayDay();
   if (nextDay !== missedDay) {
-    replaceDailySignInCardState(ui, body, nextDay, false, true, true);
+    replaceDailySignInCardState(ui, body, nextDay, false, true);
+    const shade = body.getChildByName("SignInShade");
+    if (shade) focusSignInDay(ui,shade,nextDay);
   }
-  const action = summary.getChildByName("DailySignInMakeUpAction");
+  const action = body.getChildByName("DailySignInMakeUpAction");
   if (action) {
     action.removeFromParent();
     action.destroy();
@@ -509,6 +587,37 @@ export function updateDailySignInAfterMakeUp(
   }
 }
 
+
+function playSignInRain(ui: any, shade: Node) {
+  const groups = 12;
+  let remaining = groups;
+  for (let i = 0; i < groups; i++) {
+    const star = new Node("SignInSpark" + i);
+    const size = 22 + (i * 7) % 13;
+    const x = ((i * 5) % 12 - 5.5) * 25;
+    const y = 154 + (i % 3) * 12;
+    const spin = i % 2 ? 1 : -1;
+    star.addComponent(UITransform).setContentSize(size, size);
+    star.setPosition(x, y);
+    star.setScale(0, 0, 1);
+    shade.addChild(star);
+    ui.applyUiIcon("catalogStars" + (i % 4), star);
+    // Keep X fixed: accelerate through the card, then disappear below it.
+    tween(star).bindNodeState(true).delay(.04 + i * .047)
+      .to(.08, { position: new Vec3(x, y - 6, 0), scale: Vec3.ONE })
+      .to(.43 + (i % 3) * .035, { position: new Vec3(x, -116, 0), angle: spin * 110 }, { easing: "quadIn" })
+      .to(.06, { position: new Vec3(x, -186, 0), scale: new Vec3(0, 0, 1), angle: spin * 135 })
+      .call(() => {
+        star.destroy();
+        if (--remaining !== 0 || !shade.isValid) return;
+        const opacity = shade.getComponent(UIOpacity)!;
+        tween(opacity).bindNodeState(true).to(.24,{opacity:0}).call(()=>{
+          shade.active = false;
+          shade.destroy();
+        }).start();
+      }).start();
+  }
+}
 
 export function updateDailySignInClaimedState(
   ui: any,
@@ -532,13 +641,15 @@ export function updateDailySignInClaimedState(
       y,
       true,
       true,
-      false,
     );
     const index = oldCard.getSiblingIndex();
     oldCard.removeFromParent();
     oldCard.destroy();
     body.addChild(replacement);
     replacement.setSiblingIndex(index);
+    const shade = body.getChildByName("SignInShade");
+    if (shade && shade.active) playSignInRain(ui,shade);
+    else stampSignInCard(replacement);
   }
 
   const summary = body
@@ -649,6 +760,12 @@ export function getAchievementProgress(
       target = definition.target || catalog.total;
       break;
     }
+    case "seals":
+      current = gm.sealCount;
+      break;
+    case "bestHarvest":
+      current = gm.bestHarvestCount;
+      break;
     case "pastureCollections":
       current = gm.totalPastureCollectCount;
       break;
@@ -674,9 +791,12 @@ export function renderAchievementPanel(ui: any) {
 }
 
 
+const achievementUpdates = new WeakMap<Node, () => boolean>();
 export function refreshAchievementCategoryContent(ui: any, body?: Node) {
   body = body || ui.panels.achievement?.getChildByName("Body");
   if (!body) return;
+  const current = body.getChildByName("AchievementListViewport");
+  if (current && achievementUpdates.get(current)?.()) return;
   body.children
     .filter(
       (child) =>
@@ -794,16 +914,40 @@ export function drawAchievementList(ui: any, body: Node) {
   content.addComponent(UITransform).setContentSize(viewportW, contentH);
   viewport.addChild(content);
   const maxScrollOffset = Math.max(0, contentH - viewportH);
+  const focus = definitions.findIndex(a => a.id === ui.focusMedalId);
+  ui.focusMedalId = undefined;
+  if (focus >= 0) ui.achievementScrollOffset = focus * (cardH + gap);
   const restoredScrollOffset = Math.max(
     0,
     Math.min(ui.achievementScrollOffset || 0, maxScrollOffset),
   );
   content.setPosition(0, -maxScrollOffset / 2 + restoredScrollOffset);
 
-  let y = contentH / 2 - topPadding - cardH / 2;
-  definitions.forEach((definition, index) => {
-    drawAchievementCard(ui, gm, body, content, definition, index, y, cardH);
-    y -= cardH + gap;
+  const category = ui.achievementCategory;
+  const state = (def: AchievementDefinition) => gm.achievements.indexOf(def.id) >= 0;
+  const unlocked = definitions.map(state);
+  const draw = (def: AchievementDefinition, index: number) => {
+    const y = contentH / 2 - topPadding - cardH / 2 - index * (cardH + gap);
+    drawAchievementCard(ui, gm, body, content, def, index, y, cardH);
+  };
+  definitions.forEach(draw);
+  achievementUpdates.set(viewport, () => {
+    if (category !== ui.achievementCategory) return false;
+    definitions.forEach((def, index) => {
+      const card = content.getChildByName("Achievement_" + def.id);
+      if (!card || state(def) !== unlocked[index]) {
+        card?.removeFromParent();
+        card?.destroy();
+        unlocked[index] = state(def);
+        draw(def, index);
+      } else {
+        const progress = getAchievementProgress(gm, def, unlocked[index]);
+        const label = card.getChildByName("AchievementProgress")!.getComponent(Label)!;
+        const text = `进度：${progress.current}/${progress.target}`;
+        if (label.string !== text) label.string = text;
+      }
+    });
+    return true;
   });
 
   const scrollView = viewport.addComponent(ScrollView);
@@ -824,38 +968,118 @@ export function drawAchievementList(ui: any, body: Node) {
 }
 
 
+// The cabinet is one sprite throughout. No separate glass or hinge layers.
+const cabinets = new WeakMap<Node, { receive: () => () => void }>();
+
+function mountMedalCabinet(ui: any, body: Node, entry: Node, icon: Node) {
+  const pose = (frame: number) => ui.applyUiIcon("medalCabinet" + frame, icon);
+  let incoming = 0;
+  let requested = false;
+  let opening = false;
+
+  function idle() {
+    pose(0);
+  }
+
+  // Keep both doors open through the wall's closing animation as well.
+  function syncWall() {
+    const wall = ui.node.getChildByName("AchievementMedalWallOverlay");
+    if (!wall) {
+      idle();
+      return;
+    }
+    opening = true;
+    pose(3);
+    wall.once(Node.EventType.NODE_DESTROYED, () => {
+      opening = false;
+      if (icon.isValid && !incoming) settle();
+    });
+  }
+
+  function settle() {
+    if (incoming || opening) return;
+    if (requested) {
+      opening = true;
+      tween(icon).bindNodeState(true)
+        .to(.18, { scale: new Vec3(1.12, 1.12, 1) }, { easing: "sineOut" })
+        .call(() => {
+          if (icon.activeInHierarchy) showAchievementMedalWall(ui, body);
+          icon.setScale(1, 1, 1);
+          opening = requested = false;
+          syncWall();
+        }).start();
+    } else {
+      tween(icon).bindNodeState(true).delay(.22)
+        .call(() => pose(2)).delay(.12).call(() => pose(1)).delay(.13).call(idle).start();
+    }
+  }
+
+  function open() {
+    Tween.stopAllByTarget(icon);
+    pose(1);
+    tween(icon).bindNodeState(true).delay(.11).call(() => pose(2))
+      .delay(.13).call(() => pose(3)).delay(.1).call(settle).start();
+  }
+
+  cabinets.set(icon, { receive() {
+    if (++incoming === 1 && !opening) open();
+    return () => {
+      if (--incoming === 0 && icon.isValid) settle();
+    };
+  } });
+  entry.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
+    event?.stopPropagation?.();
+    if (requested || opening || ui.node.getChildByName("AchievementMedalWallOverlay")) return;
+    requested = true;
+    if (!incoming) open();
+  });
+  syncWall();
+}
+
+function flyClaimedMedal(ui: any, icon: string, start: Vec3) {
+  const body = ui.panels.achievement?.getChildByName("Body");
+  const target = body?.getChildByName("AchievementMedalWallEntry")?.getChildByName("AchievementMedalWallEntryIcon");
+  if (!target) return;
+  const arrived = cabinets.get(target)?.receive();
+  const transform = body.getComponent(UITransform)!;
+  const flight = new Node("ClaimedMedalFlight");
+  flight.addComponent(UITransform).setContentSize(42, 42);
+  body.addChild(flight);
+  flight.setPosition(transform.convertToNodeSpaceAR(start));
+  ui.applyUiIcon(icon, flight);
+  tween(flight).bindNodeState(true)
+    .to(.23, { scale: new Vec3(1.25, 1.25, 1) }, { easing: "backOut" })
+    .to(1.05, { position: transform.convertToNodeSpaceAR(target.worldPosition), scale: new Vec3(.65, .65, 1) }, { easing: "sineInOut" })
+    .call(() => {
+      flight.destroy();
+      arrived?.();
+    }).start();
+}
+
 export function drawAchievementMedalWallEntry(ui: any, body: Node) {
   const entry = new Node("AchievementMedalWallEntry");
   entry.addComponent(UITransform).setContentSize(280, 56);
   entry.setPosition(0, -242);
   const leftOrnament = new Node("AchievementMedalWallOrnamentLeft");
-  leftOrnament.addComponent(UITransform).setContentSize(96, 36);
-  leftOrnament.setPosition(-86, 0);
+  leftOrnament.addComponent(UITransform).setContentSize(94, 32);
+  leftOrnament.setPosition(-87, 0);
   ui.applyUiIcon("achievementMedalWallOrnamentLeft", leftOrnament);
   entry.addChild(leftOrnament);
   const icon = new Node("AchievementMedalWallEntryIcon");
-  icon.addComponent(UITransform).setContentSize(56, 56);
+  icon.addComponent(UITransform).setContentSize(80, 52);
   icon.setPosition(0, 0);
-  ui.applyUiIcon("achievementMedalWallEntry", icon);
   entry.addChild(icon);
   const rightOrnament = new Node("AchievementMedalWallOrnamentRight");
-  rightOrnament.addComponent(UITransform).setContentSize(96, 36);
-  rightOrnament.setPosition(86, 0);
+  rightOrnament.addComponent(UITransform).setContentSize(100, 32);
+  rightOrnament.setPosition(84, 0);
   ui.applyUiIcon("achievementMedalWallOrnamentRight", rightOrnament);
   entry.addChild(rightOrnament);
-  entry.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-    event?.stopPropagation?.();
-    tween(icon)
-      .to(0.07, { scale: new Vec3(0.92, 0.92, 1) }, { easing: "quadOut" })
-      .to(0.11, { scale: Vec3.ONE }, { easing: "backOut" })
-      .call(() => showAchievementMedalWall(ui, body))
-      .start();
-  });
+  mountMedalCabinet(ui, body, entry, icon);
   body.addChild(entry);
 }
 
 
-export function showAchievementMedalWall(ui: any, _body: Node) {
+export function showAchievementMedalWall(ui: any, body: Node) {
   if (ui.node.getChildByName("AchievementMedalWallOverlay")) return;
   const gm = GameManager.getInstance();
   const visibleSize = view.getVisibleSize();
@@ -887,9 +1111,9 @@ export function showAchievementMedalWall(ui: any, _body: Node) {
   ui.applyUiIcon("achievementMedalWallBg", background);
   wall.addChild(background);
 
-  const wallAchievements = ACHIEVEMENTS.filter((item) => !item.seasonal);
+  const wallAchievements = ACHIEVEMENTS;
   const unlockedCount = wallAchievements.filter(
-    (item) => gm.achievements.indexOf(item.id) >= 0,
+    (item) => gm.claimedAchievements.indexOf(item.id) >= 0,
   ).length;
   const title = ui.makeLabel(
     "勋章墙",
@@ -907,7 +1131,7 @@ export function showAchievementMedalWall(ui: any, _body: Node) {
   wall.addChild(title);
   wall.addChild(
     ui.makeLabel(
-      `已解锁 ${unlockedCount}/${wallAchievements.length}`,
+      `已收藏 ${unlockedCount}/${wallAchievements.length}`,
       12,
       new Color(135, 85, 45),
       true,
@@ -953,23 +1177,40 @@ export function showAchievementMedalWall(ui: any, _body: Node) {
     gold_10000: 1,
     catalog_all: 3,
   };
+  // Tint only the original frame, never the medal artwork or its hit area.
+  let equippedFrame: Sprite | null = null;
+  function selectFrame(frame: Sprite | null) {
+    if (equippedFrame) equippedFrame.color = Color.WHITE;
+    equippedFrame = frame;
+    if (frame) frame.color = new Color(255, 211, 24);
+  }
   wallAchievements.forEach((definition, index) => {
-    const unlocked = gm.achievements.indexOf(definition.id) >= 0;
+    const unlocked = gm.claimedAchievements.indexOf(definition.id) >= 0;
     const x = columns[index % columns.length];
     const row = Math.floor(index / columns.length);
     const y = contentH / 2 - 4 - rowHeight / 2 - row * (rowHeight + rowGap);
     const slotBackground = new Node(`MedalWallSlot_${definition.id}`);
     slotBackground.addComponent(UITransform).setContentSize(60, 60);
     slotBackground.setPosition(x, y);
+    const frame = slotBackground.addComponent(Sprite);
     ui.applyUiIcon("achievementMedalSlot", slotBackground);
+    if (gm.equippedMedalId === definition.id) selectFrame(frame);
     slotBackground.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
       event?.stopPropagation?.();
       const title = PLAYER_TITLES.find(item => item.achievementId === definition.id);
-      const state = unlocked ? "已获得" : "未获得";
+      const wearing = gm.equippedMedalId === definition.id;
+      const state = unlocked ? "已收藏" : gm.achievements.indexOf(definition.id) >= 0 ? "待领取" : "未获得";
+      ui.dialogRoot.setSiblingIndex(ui.node.children.length - 1);
       ui.showDialog(
-        `${definition.title} · ${state}`,
-        `获取条件：${definition.description}\n佩戴加成：${title?.bonusText || "勋章收藏进度 +1"}`,
-        [{ text: "知道了", cb: () => {} }],
+        wearing ? definition.title : `${definition.title}  ${state}`,
+        `获取条件：${definition.description}\n${title ? "关联称号加成：" + title.bonusText : "佩戴后展示在等级铭牌中"}`,
+        unlocked ? [
+          { text: "返回", skin: "neutral", cb: () => {} },
+          { text: wearing ? "卸下" : "佩戴", skin: "confirm", cb: () => {
+            if (!gm.equipMedal(wearing ? "" : definition.id)) return;
+            selectFrame(wearing ? null : frame);
+          } },
+        ] : [{ text: "知道了", skin: "confirm", cb: () => {} }],
         true,
         true,
       );
@@ -977,7 +1218,7 @@ export function showAchievementMedalWall(ui: any, _body: Node) {
     gridContent.addChild(slotBackground);
 
     const badge = new Node(`MedalWallBadge_${definition.id}`);
-    badge.addComponent(UITransform).setContentSize(50, 50);
+    badge.addComponent(UITransform).setContentSize(52, 52);
     badge.setPosition(x, y + (artworkYOffset[definition.id] || 0));
     badge.addComponent(UIOpacity).opacity = unlocked ? 255 : 62;
     ui.applyUiIcon(
@@ -1009,8 +1250,11 @@ export function showAchievementMedalWall(ui: any, _body: Node) {
       .start();
   });
   wall.addChild(close);
-  wall.setScale(new Vec3(0.84, 0.84, 1));
-  tween(wall).to(0.18, { scale: Vec3.ONE }, { easing: "backOut" }).start();
+  const origin = body.getChildByName("AchievementMedalWallEntry");
+  if (origin) wall.setPosition(overlay.getComponent(UITransform)!.convertToNodeSpaceAR(origin.worldPosition));
+  wall.setScale(.14, .14, 1);
+  tween(wall).bindNodeState(true)
+    .to(.36, { position: new Vec3(0, -10, 0), scale: Vec3.ONE }, { easing: "cubicOut" }).start();
 }
 
 
@@ -1103,6 +1347,7 @@ export function drawAchievementCard(
   );
   progressText.getComponent(Label)!.horizontalAlign =
     Label.HorizontalAlign.LEFT;
+  progressText.name = "AchievementProgress";
   progressText.addComponent(UIOpacity).opacity = unlocked ? 255 : 175;
   card.addChild(progressText);
 
@@ -1150,6 +1395,7 @@ export function drawAchievementCard(
           .call(() => {
             const rewardStartWorld = action.worldPosition.clone();
             if (!gm.claimAchievement(definition.id)) return;
+            flyClaimedMedal(ui, definition.icon, rewardStartWorld);
             const rewardAnimated = animateRewardsToInventory(
               ui,
               [
@@ -1320,11 +1566,6 @@ export function drawTaskCategoryTabs(ui: any, body: Node) {
   const baselineY = 126;
   const imageW = 360;
   const imageH = 60;
-  const hitH = 60;
-  const tabGap = 5;
-  const totalW =
-    tabs.reduce((sum, tab) => sum + tab.width, 0) + tabGap * (tabs.length - 1);
-  let cursorX = -totalW / 2;
   const selected = tabs.find((tab) => tab.type === ui.taskCategory) || tabs[0];
   const image = new Node("TaskCategoryTabsImage");
   image.addComponent(UITransform).setContentSize(imageW, imageH);
@@ -1355,10 +1596,7 @@ export function drawTaskCategoryTabs(ui: any, body: Node) {
     setupCategoryTabVisual(icon, label, tab.type === ui.taskCategory);
     tabVisuals.push({ icon, label });
 
-    const hasCompletedTask = gm
-      .getTasks(tab.type as TaskCategory)
-      .some((task) => task.progress >= task.target && !task.claimed);
-    if (hasCompletedTask) {
+    {
       const badge = new Node(`TaskTabBadge_${index}`);
       badge.setPosition(tab.visualX + tab.width / 2 - 8, 19);
       const badgeGraphics = badge.addComponent(Graphics);
@@ -1373,14 +1611,18 @@ export function drawTaskCategoryTabs(ui: any, body: Node) {
     }
   });
   body.addChild(image);
+  const updateBadges = () => tabs.forEach((tab, index) => {
+    const badge = image.getChildByName(`TaskTabBadge_${index}`)!;
+    badge.active = gm.getTasks(tab.type as TaskCategory).some(task => task.progress >= task.target && !task.claimed);
+  });
+  taskBadgeUpdates.set(body, updateBadges);
+  updateBadges();
 
   tabs.forEach((tab, index) => {
-    const w = tab.width;
+    // The sheet includes transparent side gutters. Align to the printed tabs.
     const node = new Node(`TaskTabHit_${index}`);
-    const centerX = cursorX + w / 2;
-    cursorX += w + tabGap;
-    node.addComponent(UITransform).setContentSize(w, hitH);
-    node.setPosition(centerX, baselineY + hitH / 2);
+    node.addComponent(UITransform).setContentSize(82,46);
+    node.setPosition(tab.visualX,image.position.y);
     bindCategoryTabPressFeedback(
       node,
       tabVisuals[index].icon,
@@ -1432,6 +1674,26 @@ export function drawTaskListScroll(
   const rows = cards.map((task) =>
     drawTaskCard(ui, gm, content, task, () => toggleDetails(task.id)),
   );
+  const category = ui.taskCategory;
+  taskUpdates.set(viewport, () => {
+    if (category !== ui.taskCategory) return false;
+    const next = createTaskCardData(gm.getTasks(category));
+    if (next.length !== cards.length || next.some((task, i) => task.id !== cards[i].id)) return false;
+    next.forEach((task, i) => {
+      const prev = cards[i];
+      if (prev.progress === task.progress && prev.claimed === task.claimed) return;
+      for (const prefix of ["TaskCard_", "TaskCardShadow_"]) {
+        const node = content.getChildByName(prefix + task.id);
+        node?.removeFromParent();
+        node?.destroy();
+      }
+      cards[i] = task;
+      rows[i] = drawTaskCard(ui, gm, content, task, () => toggleDetails(task.id));
+      rows[i].setExpanded(ui.taskDetailId === task.id);
+    });
+    layoutRows();
+    return true;
+  });
   rows.find((row) => row.id === ui.taskDetailId)?.setExpanded(true);
   layoutRows();
 
@@ -1481,7 +1743,17 @@ export function drawTaskListScroll(
 
   ui.scheduleOnce(() => {
     if (!viewport.isValid || !content.isValid) return;
-    restoreScroll(ui.taskScrollOffset || 0);
+    let offset = ui.taskScrollOffset || 0;
+    if (gm.guideStep?.action === "claim") {
+      const task = cards.find(t=>!t.claimed && t.progress>=t.target);
+      const target = task && content.getChildByName("TaskCard_"+task.id);
+      const button = target?.getChildByName("TaskGoButton");
+      if (button && target) {
+        const y = -target.position.y - button.position.y;
+        if (y-offset < 20 || y-offset > viewportH-20) offset = y-viewportH/2;
+      }
+    }
+    restoreScroll(offset);
   }, 0);
 }
 
@@ -1549,7 +1821,7 @@ function drawTaskCard(
   desc.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
   card.addChild(desc);
 
-  const progressY = -18;
+  const progressY = -20;
   drawTaskProgress(ui, card, task, progressY, false);
   drawTaskActionButton(ui, gm, card, task, 8, false);
   const detailButton = drawTaskDetailButton(ui, card, progressY, onToggleDetails);
@@ -1595,33 +1867,36 @@ export function drawTaskProgress(
   y: number,
   wide = false,
 ) {
-  const progressW = wide ? 176 : 170;
+  // Extend under the flag, stopping 8 px before the details button.
+  const left = wide ? -138 : -134;
+  const right = 78;
+  const countText = `${task.progress}/${task.target}`;
+  const digits = Math.max(String(task.progress).length, String(task.target).length);
+  const countW = Math.min(76, 10 + 16 * digits);
+  const progressW = right - left - countW - 6;
   const ratio =
     task.target > 0 ? Math.min(1, Math.max(0, task.progress / task.target)) : 0;
   const bar = new Node("TaskProgress");
-  bar.setPosition(wide ? -7 : -6, y);
+  bar.setPosition(left + progressW / 2, y);
   drawCatalogStyleProgress(
     bar,
     progressW,
     ratio,
-    new Color(220, 190, 153, 245),
-    new Color(148, 210, 112, 235),
+    "green",
     "TaskProgressFill",
     "TaskProgressKnob",
     false,
   );
-  bar.addChild(
-    ui.makeLabel(
-      `\u8fdb\u5ea6\uff1a${task.progress}/${task.target}`,
-      12,
-      new Color(55, 30, 20),
-      true,
-      0,
-      0,
-      progressW,
-      18,
-    ),
+  // A sibling on the light card stays legible at both zero and full progress.
+  const counter = ui.makeLabel(
+    countText, 13, new Color(71, 37, 18), true,
+    right - countW / 2, y, countW, 19,
   );
+  counter.name = "TaskProgressCount";
+  const label = counter.getComponent(Label)!;
+  label.enableWrapText = false;
+  label.overflow = Label.Overflow.SHRINK;
+  parent.addChild(counter);
   parent.addChild(bar);
 }
 

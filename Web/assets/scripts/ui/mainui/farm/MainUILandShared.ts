@@ -137,7 +137,10 @@ export const FARM_BUILDING_CONTENT_HEIGHT = 520;
 export function attachSceneCloseArt(close: Node) {
   const art = new Node("SceneCloseArt");
   art.addComponent(UITransform).setContentSize(26, 26);
-  art.setPosition(0, 0);
+  // All rooms share the house flower. Lower the glyph 2 dialog pixels;
+  // the 40 px touch target stays at the shared (660, 114) anchor.
+  art.setPosition(interiorSourceXToDialog(656) - FARM_BUILDING_DIALOG_CLOSE.x,
+    interiorSourceYToDialog(116) - FARM_BUILDING_DIALOG_CLOSE.y - 2);
   drawTaskStyleCloseGlyph(art.addComponent(Graphics));
   close.addChild(art);
   bindTaskStylePressFeedback(close, art);

@@ -4,6 +4,7 @@ export type TaskEvent =
   | "cropPlanted"
   | "cropHarvested"
   | "craftCompleted"
+  | "buildingCollected"
   | "itemSold"
   | "landExpanded"
   | "levelUp";
@@ -27,6 +28,7 @@ export interface TaskDefinition {
   action: TaskAction;
   trigger: {
     event: TaskEvent;
+    alternateEvent?: TaskEvent;
     itemId?: string;
     useEventCount?: boolean;
   };
@@ -60,17 +62,7 @@ export const TASK_DEFINITIONS: TaskDefinition[] = [
     trigger: { event: "cropPlanted", itemId: "wheat" },
     rewards: [
       gold(100),
-      item("universalSeed", 5, "\u8349\u8393\u79cd\u5b50", "rewardSeed", "ui"),
-      item("wheat", 20, "\u5c0f\u9ea6"),
-      item("corn", 15, "\u7389\u7c73"),
-      item("strawberry", 10, "\u8349\u8393"),
-      item("carrot", 10, "\u80e1\u841d\u535c"),
-      item("pumpkin", 6, "\u5357\u74dc"),
-      item("egg", 8, "\u9e21\u86cb"),
-      item("milk", 5, "\u725b\u5976"),
-      item("jam", 3, "\u679c\u9171"),
-      item("honey", 4, "\u8702\u871c"),
-      item("cookie", 3, "\u66f2\u5947\u997c\u5e72"),
+      item("seedCorn", 5, "玉米种子"),
     ],
   },
   {
@@ -155,10 +147,10 @@ export const TASK_DEFINITIONS: TaskDefinition[] = [
     no: 3,
     category: "branch",
     title: "\u91c7\u96c6\u8702\u871c",
-    description: "\u901a\u8fc7\u5236\u4f5c\u83b7\u5f975\u4efd\u8702\u871c",
+    description: "通过制作或从蜂窝收瓶获得5份蜂蜜",
     target: 5,
     action: "craft",
-    trigger: { event: "craftCompleted", itemId: "honey" },
+    trigger: { event: "craftCompleted", alternateEvent: "buildingCollected", itemId: "honey", useEventCount: true },
     rewards: [gold(150), item("honey", 3, "\u8702\u871c")],
   },
   {

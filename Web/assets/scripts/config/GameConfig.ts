@@ -1,3 +1,5 @@
+import { PREVIEW } from "cc/env";
+
 /**
  * 游戏全局配置常量
  * 遵循萌田农场美术设计规范
@@ -50,10 +52,14 @@ export const FontSpec = {
 };
 
 // ===== 游戏数值配置 (GDD §1.3) =====
+// Only Creator preview can opt into the old sandbox. Never mix its balance with playtest saves.
+export const DEV_FARM = !!PREVIEW && typeof location !== "undefined" &&
+  /(?:^|[?&])profile=dev(?:&|$)/.test(location.search);
+export const FARM_SAVE_KEY = DEV_FARM ? "MoeFarm_SaveData" : "MoeFarm_Play_v1";
 export const GameValues = {
-  INITIAL_LEVEL: 99,
-  INITIAL_GOLD: 10_000_000,
-  INITIAL_DIAMOND: 10_000_000,
+  INITIAL_LEVEL: DEV_FARM ? 99 : 1,
+  INITIAL_GOLD: DEV_FARM ? 10_000_000 : 300,
+  INITIAL_DIAMOND: DEV_FARM ? 10_000_000 : 0,
   INITIAL_LAND: 9, // 默认解锁前 9 块田地
   MAX_LAND: 15, // 5x3 上限
   MAX_STACK: 99,
@@ -66,8 +72,6 @@ export const GameValues = {
     8: 1,
     12: 2,
     16: 2,
-    20: 2,
-    25: 3,
   },
 
   // 并行制作队列配置
@@ -103,6 +107,7 @@ export const AdLimits = {
 // ===== 作物生长时间 (GDD §1.3.B) =====
 export const CropGrowthTimes: Record<string, number> = {
   wheat: 30,
+  oatmeal: 65,
   corn: 60,
   tomato: 90,
   carrot: 120,

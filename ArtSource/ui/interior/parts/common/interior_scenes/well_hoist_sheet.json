@@ -1,0 +1,216 @@
+{
+  "image": "well_hoist_sheet.png",
+  "size": {
+    "width": 338,
+    "height": 281
+  },
+  "frames": {
+    "wellRopeFrame0": {
+      "x": 0,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame1": {
+      "x": 26,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame2": {
+      "x": 52,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame3": {
+      "x": 78,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame4": {
+      "x": 104,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame5": {
+      "x": 130,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame6": {
+      "x": 156,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame7": {
+      "x": 182,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame8": {
+      "x": 208,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame9": {
+      "x": 234,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame10": {
+      "x": 260,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame11": {
+      "x": 286,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellRopeFrame12": {
+      "x": 312,
+      "y": 0,
+      "width": 26,
+      "height": 180
+    },
+    "wellHoistBucket": {
+      "x": 201,
+      "y": 183,
+      "width": 92,
+      "height": 98
+    }
+  },
+  "rope": {
+    "top": 502,
+    "centerX": 342,
+    "tipYs": [
+      772,
+      759,
+      746,
+      733,
+      720,
+      707,
+      694,
+      681,
+      668,
+      655,
+      642,
+      629,
+      616
+    ],
+    "width": 21,
+    "frameCenterX": 350
+  },
+  "bucket": {
+    "attachmentEdge": "wrappedKnot",
+    "roomCenterX": 342,
+    "ropeOverlap": 0
+  },
+  "crank": {
+    "axisCenter": [
+      598,
+      563
+    ],
+    "axleCenter": [
+      564,
+      563
+    ],
+    "gripCenterX": 641,
+    "verticalThrow": 58,
+    "handleAngleDegrees": 0,
+    "armHeight": 58,
+    "poseSheet": "well_crank_poses.png",
+    "horizontalThrow": 18
+  },
+  "animationSheet": "rooms/scene_well_front.png",
+  "animationFrames": {
+    "wellRopeFrame0": {
+      "x": 4,
+      "y": 4,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame1": {
+      "x": 192,
+      "y": 4,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame2": {
+      "x": 380,
+      "y": 4,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame3": {
+      "x": 568,
+      "y": 4,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame4": {
+      "x": 4,
+      "y": 294,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame5": {
+      "x": 192,
+      "y": 294,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame6": {
+      "x": 380,
+      "y": 294,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame7": {
+      "x": 568,
+      "y": 294,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame8": {
+      "x": 4,
+      "y": 584,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame9": {
+      "x": 192,
+      "y": 584,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame10": {
+      "x": 380,
+      "y": 584,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame11": {
+      "x": 568,
+      "y": 584,
+      "width": 180,
+      "height": 282
+    },
+    "wellRopeFrame12": {
+      "x": 4,
+      "y": 874,
+      "width": 180,
+      "height": 282
+    }
+  }
+}

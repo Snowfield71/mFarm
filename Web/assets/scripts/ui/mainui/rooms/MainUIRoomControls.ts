@@ -27,7 +27,7 @@ import {
   ItemCategory,
   ItemDef,
 } from "../../../config/ItemConfig";
-import { fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
+import { setImageProgress, fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
 import {
   ENFORCE_FARM_SEASON_RESTRICTION,
   getSeasonInfo,
@@ -47,6 +47,62 @@ export const LIVESTOCK_HUD = {
   actionWidth: 60,
   actionHeight: 32,
 } as const;
+
+// Expired partners stay on their slot: unclaimed produce is still collectible.
+// Only this actor's rest motion is cancelled on renewal, never a hire or feed tween.
+const restingPartners = new WeakMap<Node, () => void>();
+
+export function syncPartnerRest(actor: Node, resting: boolean, kind: "hen" | "cow", side: number) {
+  const reset = restingPartners.get(actor);
+  if (!resting) {
+    if (reset) {
+      reset();
+      restingPartners.delete(actor);
+    }
+    return;
+  }
+  if (reset) return;
+  const hen = kind === "hen";
+  const base = actor.scale.clone();
+  const down = new Vec3(base.x * 1.04, base.y * (hen ? 0.82 : 0.9), base.z);
+  const nod = tween(actor).bindNodeState(true)
+    .to(hen ? 0.16 : 0.32, { scale: down }, { easing: "sineInOut" })
+    .to(0.18, { scale: base }, { easing: "sineOut" })
+    .to(hen ? 0.18 : 0.35, { scale: down }, { easing: "sineInOut" })
+    .to(0.32, { scale: base }, { easing: "sineOut" });
+  const sign = new Node("PartnerRest");
+  sign.addComponent(UITransform).setContentSize(38, 23);
+  const text = sign.addComponent(Label);
+  text.string = "Z z";
+  text.fontSize = 15;
+  text.lineHeight = 20;
+  text.isBold = true;
+  text.color = new Color(97, 58, 34);
+  const edge = sign.addComponent(LabelOutline);
+  edge.color = new Color(255, 247, 211);
+  edge.width = 2;
+  const x = side * (hen ? 19 : 35), y = hen ? 25 : 37;
+  sign.setPosition(x, y);
+  actor.addChild(sign);
+  const opacity = sign.addComponent(UIOpacity);
+  const drift = tween(sign).bindNodeState(true)
+    .to(1.15, { position: new Vec3(x + side * 9, y + 21, 0) }, { easing: "sineOut" });
+  const fade = tween(opacity).bindNodeState(true).delay(0.72).to(0.43, { opacity: 0 })
+    .call(() => {
+      restingPartners.set(actor, () => {});
+      sign.destroy();
+    });
+  restingPartners.set(actor, () => {
+    nod.stop();
+    drift.stop();
+    fade.stop();
+    actor.setScale(base);
+    sign.destroy();
+  });
+  nod.start();
+  drift.start();
+  fade.start();
+}
 
 export function drawLivestockStatusCard(node: Node, width: number, style: "selected" | "idle" | "locked") {
   const selected = style === "selected";
@@ -147,24 +203,7 @@ export function createSceneInteractionBadge(
   const progress = new Node("SceneBadgeProgress");
   progress.addComponent(UITransform).setContentSize(width - 14, 4);
   progress.setPosition(0, -7);
-  fillRoundRect(progress, width - 14, 4, 2, new Color(166, 119, 75, 105));
-  const ratio = Math.max(0, Math.min(1, Number(options.ratio || 0)));
-  const fillWidth = (width - 16) * ratio;
-  if (fillWidth > 0) {
-    const fill = new Node("Fill");
-    fill.addComponent(UITransform).setContentSize(fillWidth, 3);
-    fill.setPosition(-(width - 16) / 2 + fillWidth / 2, 0);
-    fillRoundRect(
-      fill,
-      fillWidth,
-      3,
-      1.5,
-      options.ready
-        ? new Color(255, 171, 45, 255)
-        : new Color(117, 189, 75, 255),
-    );
-    progress.addChild(fill);
-  }
+  setImageProgress(progress, width - 14, 4, options.ratio ?? 0, options.ready ? "gold" : "green");
   badge.addChild(progress);
   badge.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
@@ -196,24 +235,8 @@ export function updateSceneInteractionBadge(
   if (label) label.string = labelText;
   const progress = badge.getChildByName("SceneBadgeProgress");
   if (!progress) return;
-  [...progress.children].forEach((child) => child.destroy());
-  const progressWidth = Math.max(
-    0,
-    (progress.getComponent(UITransform)?.contentSize.width || 0) - 2,
-  );
-  const fillWidth = progressWidth * Math.max(0, Math.min(1, ratioValue));
-  if (fillWidth <= 0) return;
-  const fill = new Node("Fill");
-  fill.addComponent(UITransform).setContentSize(fillWidth, 3);
-  fill.setPosition(-progressWidth / 2 + fillWidth / 2, 0);
-  fillRoundRect(
-    fill,
-    fillWidth,
-    3,
-    1.5,
-    ready ? new Color(255, 171, 45, 255) : new Color(117, 189, 75, 255),
-  );
-  progress.addChild(fill);
+  const width = progress.getComponent(UITransform)!.width;
+  setImageProgress(progress, width, 4, ratioValue, ready ? "gold" : "green");
 }
 
 
@@ -692,13 +715,6 @@ export function getBeehiveHoneyIconKey(production: any): string {
 
 
 export function drawBeehiveCardProgress(progress: Node, production: any) {
-  fillRoundRect(progress, 52, 7, 4, new Color(190, 135, 80, 115));
-  let fill = progress.getChildByName("Fill");
-  if (!fill) {
-    fill = new Node("Fill");
-    fill.addComponent(UITransform);
-    progress.addChild(fill);
-  }
   const ratio = !production
     ? 0
     : production.ready
@@ -707,18 +723,7 @@ export function drawBeehiveCardProgress(progress: Node, production: any) {
           0,
           Math.min(1, 1 - production.remaining / production.duration),
         );
-  const width = 50 * ratio;
-  fill.active = width > 0;
-  if (!fill.active) return;
-  fill.getComponent(UITransform)!.setContentSize(width, 5);
-  fill.setPosition(-25 + width / 2, 0);
-  fillRoundRect(
-    fill,
-    width,
-    5,
-    3,
-    production.ready ? new Color(255, 166, 43) : new Color(255, 190, 56),
-  );
+  setImageProgress(progress, 52, 7, ratio);
 }
 
 
