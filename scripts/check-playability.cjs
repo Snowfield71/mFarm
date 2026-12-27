@@ -202,7 +202,7 @@ try {
 } finally { Date.now = realNow; }
 
 // A fixed policy, not a forecast: harvest one field per visit, fulfil at most
-// one flour order, sell the rest, expand for free. No ads, sign-ins or swaps.
+// one flour order, sell the rest, pay for unlocked plots. No ads, sign-ins or swaps.
 function seasonRun(visits, seedId) {
   storage.delete('MoeFarm_Play_v1');
   inv.slots=[];
@@ -218,8 +218,11 @@ function seasonRun(visits, seedId) {
   for(let day=1;day<=180;day++){
     for(let visit=0;visit<visits;visit++){
       time=SEASON_CYCLE_START_UTC+((day-1)+visit/visits)*86400000;
-      const n=levelSystem.getMaxLandBlocks(farm.playerLevel);
-      plots.expandBlocks(n);
+      const limit=levelSystem.getMaxLandBlocks(farm.playerLevel);
+      let n=plots.getUnlockedCount();
+      while(n<limit && farm.gold>=game.LAND_UNLOCK_GOLD[n-game.INITIAL_LAND]+(n+1)*ui.getSeedBuyPrice(seed)){
+        assert(farm.spendGold(game.LAND_UNLOCK_GOLD[n-game.INITIAL_LAND]));plots.expandBlocks(++n);
+      }
       for(let k=0;k<n;k++){
         if(!inv.getItemCount(seedId)){
           const before=farm.gold;
@@ -635,6 +638,45 @@ try {
     assert(land.occupyBuildingSlot(pad.id,id));return pad.id;
   };
   try {
+    {
+      const player=startGame(), plots=LandSystem.getInstance();
+      const index=plots.getNextUnlockBlockId(), before=plots.getUnlockedCount();
+      let buttons;
+      const screen={constructor:{LAND_COLS:3,LAND_ROWS:5},getNextLandUnlockLevel:()=>1,itemName:id=>id,
+        toast:noop,refreshTopBar:noop,animateUnlockLand:noop,
+        showDialog:(_,msg,options)=>{assert(msg.includes(String(game.LAND_UNLOCK_GOLD[plots.getUnlockedCount()-before])));buttons=options}};
+      player.gold=0;
+      actions.handleLockedLandClick(screen,index);buttons[1].cb();
+      assert.equal(plots.getUnlockedCount(),before);
+      player.gold=300;
+      actions.handleLockedLandClick(screen,index);buttons[0].cb();
+      assert.equal(player.gold,300);assert.equal(plots.getUnlockedCount(),before);
+      actions.handleLockedLandClick(screen,index);buttons[1].cb();buttons[1].cb();
+      assert.equal(plots.getUnlockedCount(),before+1);assert.equal(player.gold,300-game.LAND_UNLOCK_GOLD[0]);
+      player.gold=5000;
+      for(let i=1;i<game.MAX_LAND-before;i++){
+        const gold=player.gold;
+        assert(game.LAND_UNLOCK_GOLD[i]>game.LAND_UNLOCK_GOLD[i-1]);
+        actions.handleLockedLandClick(screen,plots.getNextUnlockBlockId());buttons[1].cb();
+        assert.equal(player.gold,gold-game.LAND_UNLOCK_GOLD[i]);
+      }
+      const well=place(plots,'well'), stored=inv.getItemCount('water');
+      const rooms=load('ui/mainui/rooms/MainUIProductionRooms');
+      const shared=mods.MainUILandShared, original=shared.isLivestockBuilding;
+      shared.isLivestockBuilding=()=>false;
+      clock+=1501000;
+      const batch=plots.getBuildingProduction(well).count;assert(batch>0);
+      rooms.handleOccupiedBuilding(screen,well);
+      assert.equal(inv.getItemCount('water'),stored+batch);
+      screen.pastureTiles=[];
+      actions.collectAllPastureProducts(screen);
+      assert.equal(inv.getItemCount('water'),stored+batch);
+      clock+=1501000;
+      actions.collectAllPastureProducts(screen);actions.collectAllPastureProducts(screen);
+      assert.equal(inv.getItemCount('water'),stored+2*batch);
+      shared.isLivestockBuilding=original;
+      console.log('PASS paid land confirmation, single and bulk well storage');
+    }
     const farm=startGame(), field=LandSystem.getInstance();
     Object.assign(mods.MainUILandView,{animateHarvest:(ui,id,n,cb)=>cb(),updateHarvestAllButton:noop});
     mods.MainUIRewardAnimation.animateCropIconToInventory=()=>true;
@@ -1097,14 +1139,22 @@ for(const visits of [1,3,8]){
     q.gold=100;for(let n=0;n<3;n++)assert.equal(mill.startCraft('R001'),n);
     assert.equal(mill.startCraft('R001'),-1);assert.equal(mill.getLastStartError(),'capacity');
     assert.equal(q.gold,40);assert.equal(inv.getItemCount('wheat'),0);
-    q.saveGame();now+=7*day;
+    now+=5000;mill.updateCrafts();
+    assert.deepEqual(mill.jobs(0).map(j=>j.progress),[50,0,0]);
+    q.saveGame();
+    const mid=restart();
+    assert.deepEqual(CraftSystem.getInstance().jobs(0).map(j=>j.progress),[50,0,0]);
+    now+=10000;
+    CraftSystem.getInstance().updateCrafts();
+    assert.deepEqual(CraftSystem.getInstance().jobs(0).map(j=>j.progress),[50,0]);
+    mid.saveGame();now+=7*day;
     const restored=restart();
     assert.equal(restored.totalCraftCount,3);assert.equal(inv.getItemCount('flour'),3);
     assert.equal(restored.experience,3*mods.RecipeConfig.getRecipe('R001').exp);
     assert.equal(CraftSystem.getInstance().getActiveCraftCount(),0);
     restored.saveGame();const again=restart();
     assert.equal(again.totalCraftCount,3);assert.equal(inv.getItemCount('flour'),3);
-    console.log('PASS B3: fee failure, three simultaneous crafts, queue limit, 7-day return, event and experience exactly once after second boot');
+    console.log('PASS B3: fee failure, three sequential crafts, queue limit, 7-day return, event and experience exactly once after second boot');
     assert.deepEqual([1,5,8,12,16,20,25].map(l=>levelSystem.getMaxLandBlocks(l)),[9,10,11,13,15,15,15]);
     assert.equal(Object.values(game.LAND_UNLOCK).reduce((a,b)=>a+b,game.INITIAL_LAND),game.MAX_LAND);
     const land=LandSystem.getInstance();land.expandBlocks(99);
@@ -1328,7 +1378,7 @@ for(const visits of [1,3,8]){
       inv.addItem('wheat',6);inv.addItem('flour',2);inv.addItem('butter',1);
       assert(mill.ownsWorkshop(0));assert(!mill.buyWorkshop(0));
       assert.equal(mill.startCraft('R010',true),-1);assert.equal(mill.getLastStartError(),'ownership');
-      assert(!mill.upgradeMaxTables(1));assert.equal(inv.getItemCount('butter'),1);
+      assert.equal(mill.getMaxCraftTables(1),1);assert.equal(inv.getItemCount('butter'),1);
       const price=WORKSHOPS[1].price;
       farm.playerLevel=6;assert(!mill.buyWorkshop(1));
       farm.playerLevel=7;farm.gold=price-1;assert(!mill.buyWorkshop(1));
@@ -1338,12 +1388,28 @@ for(const visits of [1,3,8]){
       assert(mill.ownsWorkshop(1));assert(!mill.ownsWorkshop(2));assert.equal(farm.gold,1000-price);
       const a=mill.startCraft('R001',true),b=mill.startCraft('R010',true);
       assert(a>=0&&b>=0);assert(!mill.collect(a));
-      assert.equal(mill.startCraft('R001',true),-1);
+      const c=mill.startCraft('R001',true);
+      assert(c>=0);
+      assert.equal(mill.jobs(0)[1].startTime,mill.jobs(0)[0].startTime+10000);
+      assert.equal(mill.jobs(1)[0].startTime,mill.jobs(0)[0].startTime);
+      assert(!mill.speedUpCraft(c));assert(!mill.accelerateCraft(c,5));
+      now+=3000;mill.updateCrafts();
+      assert.equal(mill.jobs(0)[1].progress,0);
+      assert(mill.accelerateCraft(a,2));
+      assert.equal(mill.jobs(0)[1].startTime,now+5000);
+      assert(mill.speedUpCraft(a));assert.equal(mill.jobs(0)[1].startTime,now);
+      now+=2000;mill.updateCrafts();assert.equal(mill.jobs(0)[1].progress,20);
       assert.equal(mill.startCraft('R005'),-1);
-      assert(mill.upgradeMaxTables(0));assert.equal(mill.getMaxCraftTables(1),1);
+      // Legacy saves retain previously purchased capacity without an upgrade action.
+      const saved=mill.exportSave();
+      mill.loadFromSave(saved.activeCrafts,saved.nextCraftId,1,[2,1],saved.ownedWorkshopIds);
+      assert.equal(mill.getMaxCraftTables(1),1);
       farm.saveGame();now+=31000;farm=restart();mill=CraftSystem.getInstance();
       assert.equal(mill.getMaxCraftTables(0),2);assert.equal(inv.getItemCount('bread'),0);
-      assert(mill.collect(b));assert(!mill.collect(b));assert(mill.collect(a));
+      assert(mill.collect(b));assert(!mill.collect(b));const flour=inv.getItemCount('flour');
+      assert.deepEqual(mill.collectReady(0),[{itemId:'flour',count:2}]);
+      assert.equal(inv.getItemCount('flour'),flour+2);
+      assert(!mill.collectReady(0));assert(!mill.collect(a));assert(!mill.collect(c));
       assert.equal(inv.getItemCount('bread'),1);
       farm.saveGame();farm=restart();assert.equal(CraftSystem.getInstance().getActiveCraftCount(),0);
       now=oldNow;

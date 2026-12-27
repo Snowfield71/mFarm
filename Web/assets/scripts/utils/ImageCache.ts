@@ -67,9 +67,13 @@ const CROP_HARVEST_BUBBLE_IDS = [
 
 function getUiFrameRevision(iconName: string): string {
   const path = UI_ICON_MAP[iconName] || iconName;
+  if (path === "farm/workshops/blueprints") return "drawn-plans-02";
+  if (iconName === "entryShop") return "market-awning-06";
+  if (path === "farm/workshops/mill_motion" || path.startsWith("farm/workshops/motion_")) return "workshop-parts-14";
   if (["entryFarmArrow", "entryPastureArrow", "entryWorkshopArrow", "achievementMedalWallEntry"].indexOf(iconName) >= 0)
     return "district-entries-04";
   if (path.startsWith("farm/workshops/bg_workshop_")) return "workshop-horizon-03";
+  if (path.startsWith("farm/workshops/room_")) return "workshop-layers-12";
   if (path === "farm/workshops/buildings") return "workshop-silhouettes-03";
   if (path === "farm/workshops/town") return "north-lanes-04";
   if (path === "farm/home/bg_farm_sky_hills" || path === "farm/pasture/bg_pasture_fence") return "spring-two-views-04";
@@ -429,6 +433,59 @@ const UI_ICON_MAP: Record<string, string> = {
   workshopPlotWinter: "farm/workshops/workshop_plots",
   workshopPadWinter: "farm/workshops/workshop_pads",
   workshop0: "farm/workshops/buildings",
+  workshopMotion1_0: "farm/workshops/motion_1",
+  workshopMotion2_0: "farm/workshops/motion_2",
+  workshopMotion3_0: "farm/workshops/motion_3",
+  workshopMotion4_0: "farm/workshops/motion_4",
+  workshopMotion5_0: "farm/workshops/motion_5",
+  workshopMotion6_0: "farm/workshops/motion_6",
+  millMotion0: "farm/workshops/mill_motion",
+  millMotion1: "farm/workshops/mill_motion",
+  millMotion2: "farm/workshops/mill_motion",
+  millMotion3: "farm/workshops/mill_motion",
+  millMotion4: "farm/workshops/mill_motion",
+  millMotion5: "farm/workshops/mill_motion",
+  millMotion6: "farm/workshops/mill_motion",
+  millMotion7: "farm/workshops/mill_motion",
+  millMotion8: "farm/workshops/mill_motion",
+  millMotion9: "farm/workshops/mill_motion",
+  millMotion10: "farm/workshops/mill_motion",
+  millMotion11: "farm/workshops/mill_motion",
+  millMotion12: "farm/workshops/mill_motion",
+  millMotion13: "farm/workshops/mill_motion",
+  millMotion14: "farm/workshops/mill_motion",
+  millMotion15: "farm/workshops/mill_motion",
+  millMotion16: "farm/workshops/mill_motion",
+  millMotion17: "farm/workshops/mill_motion",
+  millMotion18: "farm/workshops/mill_motion",
+  millMotion19: "farm/workshops/mill_motion",
+  millMotion20: "farm/workshops/mill_motion",
+  millMotion21: "farm/workshops/mill_motion",
+  millMotion22: "farm/workshops/mill_motion",
+  millMotion23: "farm/workshops/mill_motion",
+  millMotion24: "farm/workshops/mill_motion",
+  millMotion25: "farm/workshops/mill_motion",
+  millMotion26: "farm/workshops/mill_motion",
+  millMotion27: "farm/workshops/mill_motion",
+  millMotion28: "farm/workshops/mill_motion",
+  millMotion29: "farm/workshops/mill_motion",
+  millMotion30: "farm/workshops/mill_motion",
+  millMotion31: "farm/workshops/mill_motion",
+  blueprint_barn: "farm/workshops/blueprints",
+  blueprint_beehive: "farm/workshops/blueprints",
+  blueprint_chickenCoop: "farm/workshops/blueprints",
+  blueprint_fourSeasonGreenhouse: "farm/workshops/blueprints",
+  blueprint_garden: "farm/workshops/blueprints",
+  blueprint_house: "farm/workshops/blueprints",
+  blueprint_warehouse: "farm/workshops/blueprints",
+  blueprint_well: "farm/workshops/blueprints",
+  blueprint_workshop0: "farm/workshops/blueprints",
+  blueprint_workshop1: "farm/workshops/blueprints",
+  blueprint_workshop2: "farm/workshops/blueprints",
+  blueprint_workshop3: "farm/workshops/blueprints",
+  blueprint_workshop4: "farm/workshops/blueprints",
+  blueprint_workshop5: "farm/workshops/blueprints",
+  blueprint_workshop6: "farm/workshops/blueprints",
   workshopRoom0: "farm/workshops/room_0",
   workshop1: "farm/workshops/buildings",
   workshopRoom1: "farm/workshops/room_1",
@@ -442,7 +499,6 @@ const UI_ICON_MAP: Record<string, string> = {
   workshopRoom5: "farm/workshops/room_5",
   workshop6: "farm/workshops/buildings",
   workshopRoom6: "farm/workshops/room_6",
-  navCraft: "farm/workshops/buildings",
   navTask: "common/navigation/tabbar_icons_seasons_sheet",
   orderBoard: "orders/order_board",
   orderRed: "orders/order_parts",
@@ -924,6 +980,53 @@ const UI_SHEET_FRAMES: Record<string, SheetFrameDefinition> = {
   bgWorkshopAutumn: { x: 0, y: 1, width: 768, height: 1375 },
   bgWorkshopWinter: { x: 0, y: 0, width: 768, height: 1375 },
   workshopPlotSpring: { x: 0, y: 0, width: 512, height: 512 },
+  millMotion0: { x: 0, y: 0, width: 224, height: 224 },
+  millMotion1: { x: 224, y: 0, width: 224, height: 224 },
+  millMotion2: { x: 448, y: 0, width: 224, height: 224 },
+  millMotion3: { x: 672, y: 0, width: 224, height: 224 },
+  millMotion4: { x: 896, y: 0, width: 224, height: 224 },
+  millMotion5: { x: 1120, y: 0, width: 224, height: 224 },
+  millMotion6: { x: 1344, y: 0, width: 224, height: 224 },
+  millMotion7: { x: 1568, y: 0, width: 224, height: 224 },
+  millMotion8: { x: 0, y: 224, width: 224, height: 224 },
+  millMotion9: { x: 224, y: 224, width: 224, height: 224 },
+  millMotion10: { x: 448, y: 224, width: 224, height: 224 },
+  millMotion11: { x: 672, y: 224, width: 224, height: 224 },
+  millMotion12: { x: 896, y: 224, width: 224, height: 224 },
+  millMotion13: { x: 1120, y: 224, width: 224, height: 224 },
+  millMotion14: { x: 1344, y: 224, width: 224, height: 224 },
+  millMotion15: { x: 1568, y: 224, width: 224, height: 224 },
+  millMotion16: { x: 0, y: 448, width: 224, height: 224 },
+  millMotion17: { x: 224, y: 448, width: 224, height: 224 },
+  millMotion18: { x: 448, y: 448, width: 224, height: 224 },
+  millMotion19: { x: 672, y: 448, width: 224, height: 224 },
+  millMotion20: { x: 896, y: 448, width: 224, height: 224 },
+  millMotion21: { x: 1120, y: 448, width: 224, height: 224 },
+  millMotion22: { x: 1344, y: 448, width: 224, height: 224 },
+  millMotion23: { x: 1568, y: 448, width: 224, height: 224 },
+  millMotion24: { x: 0, y: 672, width: 224, height: 224 },
+  millMotion25: { x: 224, y: 672, width: 224, height: 224 },
+  millMotion26: { x: 448, y: 672, width: 224, height: 224 },
+  millMotion27: { x: 672, y: 672, width: 224, height: 224 },
+  millMotion28: { x: 896, y: 672, width: 224, height: 224 },
+  millMotion29: { x: 1120, y: 672, width: 224, height: 224 },
+  millMotion30: { x: 1344, y: 672, width: 224, height: 224 },
+  millMotion31: { x: 1568, y: 672, width: 224, height: 224 },
+  blueprint_barn: { x: 0, y: 0, width: 256, height: 256 },
+  blueprint_beehive: { x: 256, y: 0, width: 256, height: 256 },
+  blueprint_chickenCoop: { x: 512, y: 0, width: 256, height: 256 },
+  blueprint_fourSeasonGreenhouse: { x: 768, y: 0, width: 256, height: 256 },
+  blueprint_garden: { x: 1024, y: 0, width: 256, height: 256 },
+  blueprint_house: { x: 0, y: 256, width: 256, height: 256 },
+  blueprint_warehouse: { x: 256, y: 256, width: 256, height: 256 },
+  blueprint_well: { x: 512, y: 256, width: 256, height: 256 },
+  blueprint_workshop0: { x: 768, y: 256, width: 256, height: 256 },
+  blueprint_workshop1: { x: 1024, y: 256, width: 256, height: 256 },
+  blueprint_workshop2: { x: 0, y: 512, width: 256, height: 256 },
+  blueprint_workshop3: { x: 256, y: 512, width: 256, height: 256 },
+  blueprint_workshop4: { x: 512, y: 512, width: 256, height: 256 },
+  blueprint_workshop5: { x: 768, y: 512, width: 256, height: 256 },
+  blueprint_workshop6: { x: 1024, y: 512, width: 256, height: 256 },
   workshopPadSpring: { x: 0, y: 0, width: 512, height: 512 },
   workshopPlotSummer: { x: 512, y: 0, width: 512, height: 512 },
   workshopPadSummer: { x: 512, y: 0, width: 512, height: 512 },
@@ -938,7 +1041,6 @@ const UI_SHEET_FRAMES: Record<string, SheetFrameDefinition> = {
   workshop4: { x: 1024, y: 0, width: 256, height: 256 },
   workshop5: { x: 1280, y: 0, width: 256, height: 256 },
   workshop6: { x: 1536, y: 0, width: 256, height: 256 },
-  navCraft: { x: 0, y: 0, width: 256, height: 256 },
   navTask: { x: 512, y: 0, width: 256, height: 256 },
   orderRed: { x: 0, y: 0, width: 256, height: 256 },
   orderYellow: { x: 256, y: 0, width: 256, height: 256 },
@@ -1127,6 +1229,19 @@ const UI_SHEET_FRAMES: Record<string, SheetFrameDefinition> = {
   flowerGrowthRoseStage2: { x: 512, y: 1536, width: 512, height: 512 },
   flowerGrowthRoseStage3: { x: 1024, y: 1536, width: 512, height: 512 },
 };
+
+// The kitchen uses eight columns to keep its warmup and boiling frames below 4096px. All frames reuse the same texture.
+[[404,320], [176,248], [316,404], [292,464], [248,412], [296,440]].forEach(([width,height], i) => {
+  const cols = i === 3 ? 8 : 4;
+  for (let frame = 0; frame < (i === 3 ? 49 : i === 4 ? 25 : i === 1 ? 17 : 33); frame++) {
+    const key = "workshopMotion" + (i + 1) + "_" + frame;
+    UI_ICON_MAP[key] = UI_ICON_MAP["workshopMotion" + (i + 1) + "_0"];
+    UI_SHEET_FRAMES[key] = {
+      x: (frame % cols) * width, y: Math.floor(frame / cols) * height, width, height,
+    };
+  }
+});
+
 
 // Matches Server/tools/build_crop_status_bubbles.py; the first two frames
 // are the shared growth and harvest skins.

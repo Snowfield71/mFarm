@@ -665,10 +665,11 @@ export function drawMarketplaceGrid(
     const iconPlate = new Node("MarketplaceIconPlate");
     iconPlate.setPosition(0, 32);
     fillRoundRect(iconPlate, 66, 60, 9, new Color(239, 207, 159, 215));
-    const icon = shop ? new Node("WorkshopPreview") : ui.createItemIcon(item.id, 50, true);
-    if (shop) {
+    const blueprint = item.category === ItemCategory.BUILDING;
+    const icon = blueprint ? new Node("BuildingBlueprint") : ui.createItemIcon(item.id, 50, true);
+    if (blueprint) {
       icon.addComponent(UITransform).setContentSize(58, 58);
-      ui.applyUiIcon(item.id, icon);
+      ui.applyUiIcon("blueprint_" + item.id, icon);
     }
     iconPlate.addChild(icon);
     if (unlocked && item.isCrop && item.seasons?.length) {
@@ -696,20 +697,20 @@ export function drawMarketplaceGrid(
     card.addChild(iconPlate);
     card.addChild(
       ui.makeLabel(
-        shop || unlocked ? marketplaceName : `Lv.${item.unlockLevel}`,
+        blueprint ? marketplaceName + "蓝图" : unlocked ? marketplaceName : `Lv.${item.unlockLevel}`,
         12,
         new Color(65, 34, 21),
         true,
         0,
-        -7,
+        owned && unlocked && shop?.price ? -14 : -7,
         82,
         18,
       ),
     );
     const price = shop ? shop.price : ui.getSeedBuyPrice(item);
-    card.addChild(
+    if (!owned || !unlocked || !price) card.addChild(
       ui.makeLabel(
-        shop ? (!unlocked ? `Lv.${shop.level} 开放` : !shop.price ? "免费" : owned ? "已扩建" : `${price}金 · 含地块`) :
+        blueprint && !unlocked ? `Lv.${item.unlockLevel} 开放` : shop ? (!shop.price ? "免费" : `${price}金 · 含地块`) :
         item.id === "greenhouseCard" ? `${price}钻` : `${price}金`,
         10,
         new Color(113, 65, 26),
@@ -723,28 +724,12 @@ export function drawMarketplaceGrid(
     const buy = new Node("MarketplaceBuy");
     buy.addComponent(UITransform).setContentSize(78, 30);
     buy.setPosition(0, -49);
-    if (unlocked && !owned) {
-      const visual = new Node("MarketplaceBuyImage");
-      setTextButtonVisual(ui, visual, "rose", "购买", 66, 34, 15);
-      buy.addChild(visual);
-      bindCatalogPressFeedback(buy, visual);
-    } else {
-      fillRoundRect(buy, 72, 24, 9, new Color(178, 170, 158, 235));
-      strokeRoundRect(buy, 72, 24, 9, new Color(126, 106, 91, 190), 1.5);
-      buy.addChild(
-        ui.makeLabel(
-          owned && unlocked ? "已拥有" : "未解锁",
-          12,
-          new Color(78, 36, 28),
-          true,
-          0,
-          0,
-          66,
-          20,
-        ),
-      );
-      bindCatalogPressFeedback(buy);
-    }
+    const visual = new Node("MarketplaceBuyImage");
+    const skin = !unlocked ? "neutral" : owned ? "confirm" : "rose";
+    const caption = !unlocked ? "未解锁" : owned ? "已拥有" : "购买";
+    setTextButtonVisual(ui, visual, skin, caption, 66, 34, 15);
+    buy.addChild(visual);
+    if (!owned || !unlocked) bindCatalogPressFeedback(buy, visual);
     if (!owned || !unlocked) {
       buy.addComponent(Button).node.on(Node.EventType.TOUCH_END, () => {
         if (!shop) return ui.buySeed(item, buy.worldPosition.clone());

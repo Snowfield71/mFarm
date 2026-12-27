@@ -136,7 +136,7 @@ export function updateBottomNavState(ui: any, active: PanelName) {
   const nav = ui.node.getChildByName("BottomNav");
   if (!nav) return;
 
-  const panels: PanelName[] = ["inventory", "craft", "task", "orders"];
+  const panels: PanelName[] = ["inventory", "shop", "task", "orders"];
   for (const panel of panels) {
     const btn = nav.getChildByName(`Nav_${panel}`);
     if (!btn) continue;

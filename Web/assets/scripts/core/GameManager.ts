@@ -1138,7 +1138,6 @@ export class GameManager extends Component {
         });
         evt.on('cropHarvested', (data: any) => { this.unlockHouseDecorFor('crop'); this.advanceTaskProgress('cropHarvested', data); this.evaluateAchievements(); this.requestSave(); });
         evt.on('craftStarted', () => this.requestSave());
-        evt.on('craftTablesChanged', () => this.requestSave());
         evt.on('craftAccelerated', () => this.requestSave());
         evt.on('craftCompleted', (data: any) => {
             this.rollDrop("craft", data?.recipe?.craftTime || 0);

@@ -68,8 +68,6 @@ export class MainUI extends Component {
     private demolitionMode = false;
     private shovelEntry!: Node;
     private shopEntry!: Node;
-    private shopEntryGlow!: Node;
-    private shopEntryGlowOpacity!: UIOpacity;
 
     private static readonly LAND_COLS = 3;
     private static readonly LAND_ROWS = 5;
@@ -88,7 +86,6 @@ export class MainUI extends Component {
         this.createSeasonalEffectLayer();
         this.createBottomNav();
         this.createPanels();
-        this.createShopEntry();
         MainUIScene.createCatalogEntry(this);
         this.createDailySignInEntry();
         this.refreshBoostEntries();
@@ -151,7 +148,6 @@ export class MainUI extends Component {
     private createBottomNav() { return MainUIScene.createBottomNav(this); }
     private createPanels() { return MainUIScene.createPanels(this); }
     private layoutResponsiveFeaturePanels() { return MainUIScene.layoutResponsiveFeaturePanels(this); }
-    private createShopEntry() { return MainUIScene.createShopEntry(this); }
     private pulseShopEntry() { return MainUIScene.pulseShopEntry(this); }
     private createDailySignInEntry() { return MainUIScene.createDailySignInEntry(this); }
     private refreshBoostEntries() { return MainUIScene.refreshBoostEntries(this); }

@@ -23,6 +23,8 @@ export type CraftStartError = 'none' | 'recipe' | 'level' | 'materials' | 'gold'
 
 @ccclass('CraftSystem')
 export class CraftSystem extends Component {
+    // Finished goods still occupy storage until claimed.
+    static readonly QUEUE_LIMIT = 3;
     private static instance: CraftSystem;
     private activeCrafts: Map<number, CraftProcess> = new Map();
     private nextId = 0;
@@ -122,6 +124,22 @@ export class CraftSystem extends Component {
         return this.getAllActiveCrafts().filter(job => workshopFor(job.recipeId)?.index === index);
     }
 
+    collectReady(index: number) {
+        const ready = this.jobs(index).filter(job => job.manual && job.progress >= 100);
+        const totals = new Map<string, number>();
+        for (const job of ready) {
+            const product = getRecipe(job.recipeId)?.product;
+            if (!product) return null;
+            totals.set(product.itemId, (totals.get(product.itemId) || 0) + product.count);
+        }
+        const products = Array.from(totals, ([itemId, count]) => ({ itemId, count }));
+        if (!products.length || !InventorySystem.getInstance().canAddItems(products)) return null;
+        // Reserve the entire batch before inventory changes can trigger another UI refresh.
+        for (const job of ready) this.activeCrafts.delete(job.craftId);
+        for (const job of ready) this.grantProduct(job.craftId, getRecipe(job.recipeId)!, true);
+        return products;
+    }
+
     collect(craftId: number): boolean {
         const job = this.activeCrafts.get(craftId);
         if (!job?.manual || job.isComplete || job.progress < 100) return false;
@@ -150,7 +168,8 @@ export class CraftSystem extends Component {
             this.lastStartError = 'ownership';
             return -1;
         }
-        if (this.jobs(shop.index).length >= this.getMaxCraftTables(shop.index)) {
+        const pending = this.jobs(shop.index);
+        if (pending.length >= CraftSystem.QUEUE_LIMIT) {
             this.lastStartError = 'capacity';
             return -1;
         }
@@ -176,12 +195,15 @@ export class CraftSystem extends Component {
             inv.removeItem(material.itemId, material.count);
         }
 
+        // Persist absolute start times so multiple jobs can finish while offline.
+        const startTime = pending.reduce((time, job) =>
+            Math.max(time, job.startTime + job.craftDuration * 1000), Date.now());
         const craftId = this.nextId++;
         this.activeCrafts.set(craftId, {
             craftId,
             recipeId,
             manual,
-            startTime: Date.now(),
+            startTime,
             craftDuration: recipe.craftTime,
             progress: 0,
             isComplete: false,
@@ -200,23 +222,21 @@ export class CraftSystem extends Component {
         if (!recipe) return;
 
         process.isComplete = true;
+        this.activeCrafts.delete(craftId);
+        this.grantProduct(craftId, recipe, false);
+    }
+
+    private grantProduct(craftId: number, recipe: NonNullable<ReturnType<typeof getRecipe>>, batch: boolean) {
         InventorySystem.getInstance().addItem(recipe.product.itemId, recipe.product.count);
         GameManager.getInstance().addExperience(recipe.exp);
 
-        this.activeCrafts.delete(craftId);
-        EventManager.getInstance().emit('craftCompleted', { craftId, recipe });
+        EventManager.getInstance().emit('craftCompleted', { craftId, recipe, batch });
         Logger.info(TAG, `Craft completed: ${recipe.name}`);
     }
 
     speedUpCraft(craftId: number): boolean {
-        const process = this.activeCrafts.get(craftId);
-        if (!process || process.isComplete || process.progress >= 100) return false;
-        process.progress = 100;
-        if (process.manual) {
-            process.startTime = Date.now() - process.craftDuration * 1000;
-            EventManager.getInstance().emit('craftAccelerated', { craftId });
-        } else this.completeCraft(craftId);
-        return true;
+        const job = this.activeCrafts.get(craftId);
+        return !!job && this.accelerateCraft(craftId, job.craftDuration);
     }
 
     getActiveCraftCount(): number {
@@ -233,10 +253,28 @@ export class CraftSystem extends Component {
 
     accelerateCraft(craftId: number, seconds: number): boolean {
         const process = this.activeCrafts.get(craftId);
-        if (!process || process.isComplete || process.progress >= 100 || seconds <= 0) return false;
-        process.startTime -= seconds * 1000;
+        const now = Date.now();
+        if (!process || process.isComplete || process.progress >= 100 || process.startTime > now ||
+            !Number.isFinite(seconds) || seconds <= 0) return false;
+        const end = process.startTime + process.craftDuration * 1000;
+        const saved = Math.min(seconds * 1000, end - now);
+        if (saved <= 0) return false;
+        process.startTime -= saved;
+        const shop = workshopFor(process.recipeId);
+        if (shop) {
+            // Old multi-table saves may have overlapping jobs. Keep their times
+            // and put only the waiting orders immediately after the last one.
+            const jobs = this.jobs(shop.index);
+            let cursor = jobs.reduce((t, job) => job.startTime > now ? t :
+                Math.max(t, job.startTime + job.craftDuration * 1000), now);
+            for (const job of jobs) {
+                if (job.startTime <= now) continue;
+                job.startTime = cursor;
+                cursor += job.craftDuration * 1000;
+            }
+        }
         this.updateCrafts();
-        EventManager.getInstance().emit('craftAccelerated', { craftId, seconds });
+        EventManager.getInstance().emit('craftAccelerated', { craftId, seconds: saved / 1000 });
         return true;
     }
 
@@ -253,17 +291,4 @@ export class CraftSystem extends Component {
     getMaxCraftTables(index = 0): number { return this.capacities[index] || this.maxCraftTables; }
 
     getLastStartError(): CraftStartError { return this.lastStartError; }
-
-    getCraftTableUpgradeCost(index = 0): number {
-        return GameValues.CRAFT_TABLE_COST * this.getMaxCraftTables(index);
-    }
-
-    upgradeMaxTables(index = 0): boolean {
-        if (!WORKSHOPS[index] || !this.ownsWorkshop(index) || this.getMaxCraftTables(index) >= GameValues.MAX_CRAFT_TABLES) return false;
-        const gm = GameManager.getInstance();
-        if (gm.playerLevel < WORKSHOPS[index].level || !gm.spendGold(this.getCraftTableUpgradeCost(index))) return false;
-        this.capacities[index] = this.getMaxCraftTables(index) + 1;
-        EventManager.getInstance().emit('craftTablesChanged', this.capacities[index]);
-        return true;
-    }
 }

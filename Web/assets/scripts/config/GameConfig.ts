@@ -67,6 +67,7 @@ export const GameValues = {
   EXP_GROWTH_RATE: 1.2,
 
   // 扩展地块门槛
+  LAND_UNLOCK_GOLD: [100, 200, 300, 400, 500, 600],
   LAND_UNLOCK: {
     5: 1,
     8: 1,
@@ -75,7 +76,6 @@ export const GameValues = {
   },
 
   // 并行制作队列配置
-  CRAFT_TABLE_COST: 100,
   MAX_CRAFT_TABLES: 3,
 
   // 加速消耗

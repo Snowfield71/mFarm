@@ -988,37 +988,41 @@ export function drawOccupiedMarker(ui: any, tile: Node, block: LandBlock) {
   }
   tile.addChild(marker);
 
-  syncPastureProductionMarker(tile, block);
+  syncPastureProductionMarker(ui, tile, block);
 }
 
-function syncPastureProductionMarker(tile: Node, block: LandBlock) {
+function syncPastureProductionMarker(ui: any, tile: Node, block: LandBlock) {
   const land = LandSystem.getInstance();
-  const isReady = !!land.getBuildingProduction(block.id)?.ready ||
-    (block.buildingId === "fourSeasonGreenhouse" &&
-      land.getGreenhouseBlocksForBuilding(block.id).some(pot => pot.state === "harvesting"));
-  const existing = tile.getChildByName("BuildingReady");
-  if (existing) {
-    if (existing.active !== isReady) existing.active = isReady;
+  const output = land.getBuildingProduction(block.id);
+  const itemId = output?.ready ? output.itemId : block.buildingId === "fourSeasonGreenhouse"
+    ? land.getGreenhouseBlocksForBuilding(block.id).find(pot => pot.state === "harvesting")?.cropType
+    : undefined;
+  let badge = tile.getChildByName("BuildingReady");
+  if (!itemId) {
+    if (badge) badge.active = false;
     return;
   }
-  if (!isReady) return;
-  const ready = new Node("BuildingReady");
-  ready.setPosition(25, 25);
-  const g = ready.addComponent(Graphics);
-  g.fillColor = new Color(247, 196, 69, 255);
-  g.circle(0, 0, 8);
-  g.fill();
-  g.strokeColor = new Color(255, 250, 218, 255);
-  g.lineWidth = 2;
-  g.circle(0, 0, 8);
-  g.stroke();
-  tile.addChild(ready);
+  if (!badge) {
+    badge = new Node("BuildingReady");
+    badge.setPosition(19, 23);
+    fillRoundRect(badge, 32, 32, 16, new Color(255, 228, 130));
+    strokeRoundRect(badge, 32, 32, 16, new Color(179, 112, 45), 1);
+    tile.addChild(badge);
+  }
+  badge.active = true;
+  const previous = badge.children[0];
+  if (previous?.name === itemId) return;
+  previous?.removeFromParent();
+  previous?.destroy();
+  const icon = ui.createItemIcon(itemId, 25, true);
+  icon.name = itemId;
+  badge.addChild(icon);
 }
 
 export function refreshPastureProductionMarker(ui: any, slotId: number) {
   const block = LandSystem.getInstance().getBuildingSlot(slotId);
   const tile = ui.pastureTiles.find((node: Node) => node.name === `Pasture_${slotId}`);
-  if (tile?.isValid && block?.state === "occupied") syncPastureProductionMarker(tile, block);
+  if (tile?.isValid && block?.state === "occupied") syncPastureProductionMarker(ui, tile, block);
 }
 
 

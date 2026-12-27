@@ -1,4 +1,7 @@
-import { drawWorkshopHub } from "../panels/MainUICraftPanel";
+import { ImageCache } from "../../../utils/ImageCache";
+import { WORKSHOPS } from "../../../config/RecipeConfig";
+import { openWorkshopPlayer } from "../panels/WorkshopPlayer";
+import { drawWorkshopHub, workshopMotionSpec } from "../panels/MainUICraftPanel";
 import { updateBottomNavState } from "../panels/MainUIPanelCore";
 import { ACHIEVEMENTS } from "../../../config/AchievementConfig";
 import { PLAYER_TITLES } from "../../../config/TitleConfig";
@@ -188,7 +191,7 @@ function getSeasonAvatarIcon(season: Season): string {
 }
 
 const NAV_DECOR: Record<string, [number, number]> = {
-  inventory: [-1.75, 7.2], craft: [0, -9], task: [11, -11], orders: [12, -11],
+  inventory: [-1.75, 7.2], shop: [16, 16], task: [11, -11], orders: [12, -11],
 };
 
 function applySeasonCharacterAndNavArt(ui: any, season: Season) {
@@ -801,12 +804,17 @@ export function createFarmGuide(ui: any) {
     }
     const name = Object.keys(ui.panels).find(k => ui.panels[k]?.active);
     if (!name) {
+      if (action === "craft") {
+        if (ui.activeWorld === "workshop")
+          return hint(ui.workshopRoot?.getChildByName("Workshop_0"), "点左上角的风车磨坊，研磨面粉。");
+        return hint(ui.secondWorldButton, "点风车路牌，前往生产工坊。");
+      }
       if (ui.activeWorld === "workshop" && !current.buildingId) return hint(ui.secondWorldButton, "点右侧木牌返回农场。");
       if (ui.activeWorld === "pasture") return hint(ui.worldSwitchButton, "先切回农场，接着做刚才那一步。");
       return;
     }
     const panel = ui.panels[name];
-    const close = () => hint(find(panel,"CatalogCloseHitArea") || find(panel,"Close"),
+    const close = () => hint(find(panel,"WorkshopBack") || find(panel,"CatalogCloseHitArea") || find(panel,"Close"),
       "先关掉这个页面，再跟箭头走。\n" + objective(current.title).replace(/\s+\d+\/\d+$/, ""));
     if (action === "catalog" && name === "orders")
       return hint(close().node,"订单已交付！先关掉订单，再去看看新收录的面粉吧。");
@@ -870,7 +878,7 @@ export function createFarmGuide(ui: any) {
         wheat("harvesting") ?? wheat("growing") ?? find("empty");
       return plot && ui.landTiles[plot.id];
     }
-    const panels: Record<string, string> = { sell: "inventory", craft: "craft", deliver: "orders", claim: "task" };
+    const panels: Record<string, string> = { sell: "inventory", deliver: "orders", claim: "task" };
     return ui.node.getChildByName("BottomNav")?.getChildByName("Nav_" + panels[current.action!]);
   }
 
@@ -1747,7 +1755,7 @@ export function createBottomNav(ui: any) {
 
   const buttons: Array<{ name: string; icon: string; panel: PanelName }> = [
     { name: "背包", icon: "navBag", panel: "inventory" },
-    { name: "工坊", icon: "navCraft", panel: "craft" },
+    { name: "集市", icon: "entryShop", panel: "shop" },
     { name: "任务", icon: "navTask", panel: "task" },
     { name: "订单", icon: "navOrder", panel: "orders" },
   ];
@@ -1786,6 +1794,7 @@ export function createBottomNav(ui: any) {
       ui.applyUiIcon(`nav${SEASON_SUFFIX[getSeasonInfo().season]}`, decor);
       icon.addChild(decor);
     }
+    if (item.panel === "shop") ui.shopEntry = btn;
     btn.addChild(icon);
 
     const label = ui.makeLabel(
@@ -1821,6 +1830,8 @@ export function createBottomNav(ui: any) {
         .to(0.06, { scale: new Vec3(0.92, 0.92, 1) }, { easing: "quadOut" })
         .to(0.12, { scale: new Vec3(1, 1, 1) }, { easing: "backOut" })
         .start();
+      if (item.panel === "shop" && GameManager.getInstance().guideStep?.chapter === "shop")
+        ui.nextShopCategory = "buildings";
       ui.showPanel(item.panel);
     });
     nav.addChild(btn);
@@ -1919,46 +1930,11 @@ export function layoutResponsiveFeaturePanels(ui: any) {
     if (!panel) continue;
     panel.setPosition(0, centerY);
     panel.setScale(scale, scale, 1);
+    if (panel === ui.panels.craft)
+      panel.getChildByName("Body")?.emit("workshop-layout");
     if (panel === ui.panels.signIn)
       panel.getChildByName("Body")?.getChildByName("SignInShade")?.emit("sign-layout");
   }
-}
-
-export function createShopEntry(ui: any) {
-  const entry = new Node("ShopEntry");
-  entry.setPosition(Design.WIDTH / 2 - 20, 38);
-  entry.addComponent(UITransform).setContentSize(38, 46);
-  fillRoundRect(entry, 38, 46, 13, new Color(255, 255, 255, 255));
-  strokeRoundRect(entry, 38, 46, 13, new Color(105, 174, 86, 180), 2);
-
-  const glow = new Node("ShopEntryGlow");
-  glow.setPosition(0, -1);
-  fillRoundRect(glow, 30, 32, 9, new Color(240, 168, 70, 255));
-  const glowOpacity = glow.addComponent(UIOpacity);
-  glowOpacity.opacity = 220;
-  entry.addChild(glow);
-
-  const icon = new Node("ShopEntryIcon");
-  icon.addComponent(UITransform).setContentSize(30, 30);
-  icon.setPosition(0, -1);
-  ui.applyUiIcon("entryShop", icon);
-  entry.addChild(icon);
-
-  entry.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-    event?.stopPropagation?.();
-    tween(entry)
-      .to(0.06, { scale: new Vec3(0.92, 0.92, 1) }, { easing: "quadOut" })
-      .to(0.12, { scale: new Vec3(1, 1, 1) }, { easing: "backOut" })
-      .start();
-    if (GameManager.getInstance().guideStep?.chapter === "shop") ui.nextShopCategory = "buildings";
-    ui.showPanel("shop");
-  });
-  ui.shopEntry = entry;
-  ui.shopEntryGlow = glow;
-  ui.shopEntryGlowOpacity = glowOpacity;
-  ui.node.addChild(entry);
-  layoutSideEntries(ui);
-  raiseFeaturePanels(ui);
 }
 
 function layoutSideEntries(ui: any) {
@@ -1975,9 +1951,8 @@ function layoutSideEntries(ui: any) {
     ? "PastureCollectAllButton"
     : "HarvestAllButton";
   const slots: Array<[string, number]> = [
-    ["ShopEntry", 0.5],
-    [actionName, -0.5],
-    ["ShovelEntry", -1.5],
+    [actionName, 0.5],
+    ["ShovelEntry", -0.5],
   ];
   slots.forEach(([name, offset]) => {
     const node = ui.node.getChildByName(name);
@@ -1992,7 +1967,7 @@ function layoutSideEntries(ui: any) {
   const hiddenAction = ui.node.getChildByName(
     ui.activeWorld === "pasture" ? "HarvestAllButton" : "PastureCollectAllButton",
   );
-  if (hiddenAction) hiddenAction.setPosition(x, centerY - .5 * gap);
+  if (hiddenAction) hiddenAction.setPosition(x, centerY + .5 * gap);
 }
 
 function raiseFeaturePanels(ui: any) {
@@ -2015,17 +1990,9 @@ function raiseFeaturePanels(ui: any) {
  * the finite breathing cue, so the entry always responds immediately. */
 export function pulseShopEntry(ui: any) {
   const entry: Node | undefined = ui.shopEntry;
-  const glow: Node | undefined = ui.shopEntryGlow;
-  const opacity: UIOpacity | undefined = ui.shopEntryGlowOpacity;
-  if (!entry?.isValid || !glow?.isValid || !opacity?.isValid) return;
-
+  if (!entry?.isValid) return;
   Tween.stopAllByTarget(entry);
-  Tween.stopAllByTarget(glow);
-  Tween.stopAllByTarget(opacity);
   entry.setScale(Vec3.ONE);
-  glow.setScale(Vec3.ONE);
-  opacity.opacity = 220;
-
   tween(entry)
     .repeat(
       3,
@@ -2034,25 +2001,7 @@ export function pulseShopEntry(ui: any) {
         .to(0.34, { scale: Vec3.ONE }, { easing: "sineInOut" }),
     )
     .start();
-  tween(glow)
-    .repeat(
-      3,
-      tween()
-        .to(0.34, { scale: new Vec3(1.28, 1.2, 1) }, { easing: "sineInOut" })
-        .to(0.34, { scale: Vec3.ONE }, { easing: "sineInOut" }),
-    )
-    .start();
-  tween(opacity)
-    .repeat(
-      3,
-      tween()
-        .to(0.34, { opacity: 255 }, { easing: "sineInOut" })
-        .to(0.34, { opacity: 150 }, { easing: "sineInOut" }),
-    )
-    .call(() => {
-      if (opacity.isValid) opacity.opacity = 220;
-    })
-    .start();
+
 }
 
 export function createShovelEntry(ui: any) {
@@ -2177,10 +2126,9 @@ export function closePanelWithAnimation(ui: any, panel: Node) {
 }
 
 function clearBottomNavState(ui: any) {
-  if (ui.activeWorld === "workshop") return updateBottomNavState(ui, "craft");
   const nav = ui.node.getChildByName("BottomNav");
   if (!nav) return;
-  const panels: PanelName[] = ["inventory", "craft", "task", "orders"];
+  const panels: PanelName[] = ["inventory", "shop", "task", "orders"];
   for (const panel of panels) {
     const btn = nav.getChildByName(`Nav_${panel}`);
     if (!btn) continue;
@@ -2446,7 +2394,20 @@ export function mountPreviewTools(ui: any) {
   const grid = document.createElement("div");
   const note = document.createElement("small");
   note.textContent = "直接保存到当前档。重置签到不扣回奖励。";
-  panel.append(heading,stats,grid,note);
+  let closePlayer: (() => void) | undefined;
+  const player = document.createElement("button");
+  player.textContent = "工坊动画";
+  player.onclick = () => {
+    closePlayer?.();
+    const cache = ImageCache.getInstance();
+    closePlayer = openWorkshopPlayer(WORKSHOPS.map(({ name, index }) => {
+      const spec = workshopMotionSpec(index);
+      return { ...spec, name, room: cache.getUiIconUrl("workshopRoom" + index),
+        pastry: index === 3 ? cache.getItemUrl("cookie") : undefined,
+        sheet: cache.getUiIconUrl(spec.prefix + "0") };
+    }));
+  };
+  panel.append(heading,stats,grid,note,player);
   root.append(css,toggle,panel);
   document.body.appendChild(host);
 
@@ -2517,5 +2478,5 @@ export function mountPreviewTools(ui: any) {
     clamp();
   };
   window.addEventListener("resize",clamp);
-  return {refresh,dispose() { window.removeEventListener("resize",clamp);host.remove(); }};
+  return {refresh,dispose() { closePlayer?.(); window.removeEventListener("resize",clamp);host.remove(); }};
 }

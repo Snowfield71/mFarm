@@ -49,6 +49,10 @@ export function handleOccupiedBuilding(ui: any, slotId: number) {
   const block = land.getBuildingSlot(slotId);
   if (!block?.buildingId) return;
   const building = getItem(block.buildingId);
+  if (block.buildingId === "well" && land.getBuildingProduction(slotId)?.ready) {
+    if (!land.storeReadyWellWater(slotId)) ui.toast("仓库空间不足，井水尚未收取");
+    return;
+  }
   if (isUtilityRoomBuilding(block.buildingId)) {
     openUtilityRoom(ui, slotId, block.buildingId, id => handleOccupiedBuilding(ui, id));
     return;

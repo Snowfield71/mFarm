@@ -208,6 +208,10 @@ export function bindEvents(ui: any) {
     if (ui.panels.craft?.active) ui.refreshCraftPanelDynamicSections();
   });
   evt.on("craftCompleted", (data: any) => {
+    if (data.batch) {
+      updateTaskNavBadge(ui);
+      return; // The collecting room or map flies the grouped products together.
+    }
     const craftBody = ui.panels.craft?.getChildByName("Body");
     const progressSection = craftBody?.children.find((child: Node) =>
       child.name === `Crafting_${data.craftId}`,
@@ -235,9 +239,6 @@ export function bindEvents(ui: any) {
   evt.on("taskChanged", () => {
     if (ui.panels.task?.active) ui.refreshTaskCategoryContent();
     updateTaskNavBadge(ui);
-  });
-  evt.on("craftTablesChanged", () => {
-    if (ui.panels.craft?.active) ui.renderCraftPanel();
   });
   evt.on("dailySignInChanged", () => {
     updateDailySignInEntryState(ui);
@@ -449,58 +450,5 @@ function updateAchievementEntryState(ui: any) {
 }
 
 export function updateCraftProgressViews(ui: any) {
-  const body = ui.panels.craft?.getChildByName("Body");
-  if (!body) return;
-
-  if (ui.workshopPage === "room") {
-    body.emit("workshop-tick");
-    return;
-  }
-  const activeCrafts = CraftSystem.getInstance().jobs(ui.workshopIndex || 0);
-
-  const arrowFill = body
-    .getChildByName("CraftRecipeSection")
-    ?.getChildByName("CraftRecipeArrow")
-    ?.getChildByName("CraftArrowFillMask")
-    ?.getChildByName("CraftArrowAnimatedFill");
-  if (arrowFill && activeCrafts.length > 0) {
-    const cycleMs = 4200;
-    const fillMs = 4050;
-    const elapsedInCycle =
-      Math.max(0, Date.now() - activeCrafts[0].startTime) % cycleMs;
-    const ratio = elapsedInCycle < fillMs ? elapsedInCycle / fillMs : 0;
-    const eased = 0.5 - Math.cos(Math.PI * ratio) / 2;
-    arrowFill.setScale(new Vec3(eased, 1, 1));
-  }
-
-  for (const process of activeCrafts) {
-    const row = body.getChildByName(`Crafting_${process.craftId}`);
-    if (!row) continue;
-    const elapsedSeconds = Math.max(0, (Date.now() - process.startTime) / 1000);
-    const progress = Math.max(
-      0,
-      Math.min(
-        100,
-        process.craftDuration > 0
-          ? (elapsedSeconds / process.craftDuration) * 100
-          : process.progress,
-      ),
-    );
-    process.progress = progress;
-    const displayProgress = Math.floor(progress);
-    const barBg = row.getChildByName("CraftProgressBg");
-    if (barBg && (barBg as any).craftProgressPercent !== displayProgress) {
-      const barW = (barBg as any).craftProgressWidth;
-      setImageProgress(barBg, barW, 12, progress / 100, "gold", "CraftProgressFill");
-      (barBg as any).craftProgressPercent = displayProgress;
-      if (displayProgress === 100) {
-        const visual = row.getChildByName("CraftFinishButton")?.getChildByName("CraftFinishVisual");
-        if (visual) setTextButtonLabel(visual, "领取");
-      }
-    }
-    const text = row.getChildByName("CraftProgressText");
-    if (text && text.getComponent(Label)!.string !== `${displayProgress}%`) {
-      text.getComponent(Label)!.string = `${displayProgress}%`;
-    }
-  }
+  ui.panels.craft?.getChildByName("Body")?.emit("workshop-tick");
 }

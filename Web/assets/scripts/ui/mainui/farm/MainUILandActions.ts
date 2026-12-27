@@ -282,35 +282,31 @@ export function handleLockedLandClick(ui: any, index: number) {
   }
 
   const needLevel = ui.getNextLandUnlockLevel(unlockIndex);
-  if (gm.playerLevel >= needLevel) {
-    ui.suppressNextLandExpandedRefresh = true;
-    land.expandBlocks(unlockIndex + 1);
-    ui.toast("新田地解锁");
-    ui.animateUnlockLand(nextBlockId);
-    return;
-  }
-
-  ui.showDialog(
-    "扩建田地",
-    `达到 Lv.${needLevel} 后可免费解锁\n也可消耗 ${ui.constructor.LAND_UNLOCK_DIAMOND} 钻石提前扩建`,
-    [
-      { text: "稍后", cb: () => {} },
-      {
-        text: "扩建",
-        cb: () => {
-          if (!gm.spendDiamond(ui.constructor.LAND_UNLOCK_DIAMOND)) {
-            ui.toast("钻石不足");
-            return;
-          }
-          ui.suppressNextLandExpandedRefresh = true;
-          land.expandBlocks(unlockIndex + 1);
-          ui.refreshTopBar();
-          ui.animateUnlockLand(nextBlockId);
-          ui.toast("扩建成功");
-        },
+  const early = gm.playerLevel < needLevel;
+  const gold = GameValues.LAND_UNLOCK_GOLD[unlockIndex - GameValues.INITIAL_LAND];
+  if (!gold) return ui.toast("田地扩建价格未配置");
+  const cost = early ? ui.constructor.LAND_UNLOCK_DIAMOND : gold;
+  ui.showDialog("扩建农场", early
+    ? `达到 Lv.${needLevel} 后可用 ${gold} 金币解锁\n也可消耗 ${cost} 钻石提前扩建`
+    : `消耗 ${cost} 金币解锁这块田地`, [
+    { text: "稍后", skin: "neutral", cb: () => {} },
+    {
+      text: "扩建", skin: "confirm",
+      cb: () => {
+        if (land.getUnlockedCount() !== unlockIndex || land.getNextUnlockBlockId() !== index) return;
+        if (early && gm.playerLevel >= needLevel) return handleLockedLandClick(ui, index);
+        if (!(early ? gm.spendDiamond(cost) : gm.spendGold(cost))) {
+          ui.toast(early ? "钻石不足" : "金币不足");
+          return;
+        }
+        ui.suppressNextLandExpandedRefresh = true;
+        land.expandBlocks(unlockIndex + 1);
+        ui.refreshTopBar();
+        ui.animateUnlockLand(nextBlockId);
+        ui.toast("解锁成功");
       },
-    ],
-  );
+    },
+  ]);
 }
 
 
@@ -464,7 +460,7 @@ export function openSeedBubble(ui: any, blockId: number) {
       ]);
       return;
     }
-    ui.toast("没有种子，请点击右侧商城补充");
+    ui.toast("没有种子，请点击底部集市补充");
     ui.pulseShopEntry();
     return;
   }
@@ -830,7 +826,7 @@ export function updatePastureCollectAllButton(ui: any) {
   if (!button) return;
   const land = LandSystem.getInstance();
   const ready = land.getBuildingSlots().some((slot) =>
-    slot.buildingId !== "well" && (isLivestockBuilding(slot.buildingId)
+    (isLivestockBuilding(slot.buildingId)
       ? land
           .getLivestockSlots(slot.id)
           .some(
@@ -854,8 +850,19 @@ export function collectAllPastureProducts(ui: any) {
   const inventory = InventorySystem.getInstance();
   const collected = new Map<string, number>();
   let rewardAnimated = false;
+  let waterBlocked = false;
   for (const slot of land.getBuildingSlots()) {
-    if (slot.buildingId === "well") continue; // Water is collected by the well crank.
+    if (slot.buildingId === "well") {
+      if (!land.getBuildingProduction(slot.id)?.ready) continue;
+      // The well stores its own reward and emits wellWaterStored for the flight.
+      const water = land.storeReadyWellWater(slot.id);
+      if (!water) waterBlocked = true;
+      else {
+        collected.set(water.itemId, (collected.get(water.itemId) || 0) + water.count);
+        rewardAnimated = true;
+      }
+      continue;
+    }
     const tile = ui.pastureTiles.find(
       (candidate: Node) => candidate.name === `Pasture_${slot.id}`,
     );
@@ -889,6 +896,7 @@ export function collectAllPastureProducts(ui: any) {
       );
     }
   }
+  if (waterBlocked) return ui.toast("仓库空间不足，井水尚未收取");
   if (collected.size === 0) {
     ui.toast("当前没有可收取的牧场产物");
     return;
