@@ -10,7 +10,7 @@ function extract(file, start, end) {
   return source.slice(from,to).replace(/export function /g,"function ");
 }
 const scene = "core/MainUIScene", craft = "panels/MainUICraftPanel";
-const code = extract("farm/MainUILandView","export function getPasturePosition","export function handlePastureClick") +
+const code = extract("panels/WorkshopPlayer","export function pastryPose","// Preview only.") + extract("farm/MainUILandView","export function getPasturePosition","export function handlePastureClick") +
   extract(scene,"export function layoutLandArea","function createPastureCollectAllButton") +
   extract(scene,"type World =", "function createCloudCurtainHalf") +
   extract(scene,"function layoutSideEntries", "function raiseFeaturePanels") +
@@ -212,9 +212,9 @@ for(let i=0;i<7;i++){
   const play=bindAnimation(ui,holder,i), sprite=holder.children[0];
   const split=[1,2,3,4,5,6].includes(i);
   play(false);assert.equal(sprite.active,split);play(true);
-  const count=i===4?48:i===5?24:i===2?16:32, keys=new Set(), first=sprite.sprite;
+  const count=i===3?64:i===4?48:i===5?24:i===2?16:32, keys=new Set(), first=sprite.sprite;
   for(let j=0;j<count;j++){play(true);keys.add(sprite.sprite);nextFrame();}
-  assert.equal(keys.size,count);assert.equal(sprite.sprite,i===1||i===3?"workshopMotion"+i+"_16":i===4?"workshopMotion4_32":i===5?"workshopMotion5_8":first);
+  assert.equal(keys.size,count);assert.equal(sprite.sprite,i===1?"workshopMotion"+i+"_16":i===4?"workshopMotion4_32":i===5?"workshopMotion5_8":first);
   if(i===1){
     for(let j=0;j<48;j++){assert.equal(sprite.sprite,"workshopMotion1_"+(16+j%16));nextFrame();}
   }
@@ -270,6 +270,7 @@ console.log("PASS 12 sites and 7 animation loops, stable nodes, stop on completi
     assert.equal(dialog.name,last.materials[0].itemId);
     for(const m of last.materials){
       room.getChildByName("Ingredients").getChildByName(m.itemId).emit("tap");
+      assert.equal(room.getChildByName("Ingredients").getChildByName(m.itemId).getChildByName("MaterialSkin").sprite,"inventorySlotSkin");
       assert.equal(dialog.name,m.itemId);
       assert.equal(dialog.buttons.length,2);
       assert(dialog.detail.includes("还缺 "+m.count));
@@ -278,11 +279,13 @@ console.log("PASS 12 sites and 7 animation loops, stable nodes, stop on completi
     orders=[{recipeId:last.id,craftId:shop.index,progress:50,craftDuration:10}];
     tick();assert.equal(action.children[0].text,"加入队列");
     if(shop.index===3){
-      assert(room.getChildByName("OvenTray"));
-      orders[0].progress=12;tick();assert(!room.getChildByName("OvenTray"));
-      assert.equal(room.getChildByName("WorkshopMotion").sprite,"workshopMotion3_0");
-      orders[0].progress=40;tick();assert(room.getChildByName("OvenTray"));
-      assert.equal(room.getChildByName("WorkshopMotion").sprite,"workshopMotion3_16");
+      const motion=room.getChildByName("WorkshopMotion");
+      for (const [pct,lo,hi] of [[12,0,15],[40,16,16],[60,32,39],[81,40,47],[95,48,63]]) {
+        orders[0].progress=pct;tick();
+        const pose=Number(motion.sprite.split("_")[1]);
+        assert(pose>=lo&&pose<=hi);
+        assert.equal(!!room.getChildByName("OvenTray")?.active,pct>=81);
+      }
     }
     if(shop.index===4)assert.equal(room.getChildByName("WorkshopMotion").sprite,"workshopMotion4_32");
     const progress=room.getChildByName("CraftProgressBg");

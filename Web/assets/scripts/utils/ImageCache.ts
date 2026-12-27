@@ -69,11 +69,11 @@ function getUiFrameRevision(iconName: string): string {
   const path = UI_ICON_MAP[iconName] || iconName;
   if (path === "farm/workshops/blueprints") return "drawn-plans-02";
   if (iconName === "entryShop") return "market-awning-06";
-  if (path === "farm/workshops/mill_motion" || path.startsWith("farm/workshops/motion_")) return "workshop-parts-14";
+  if (path === "farm/workshops/mill_motion" || path.startsWith("farm/workshops/motion_")) return "workshop-parts-15";
   if (["entryFarmArrow", "entryPastureArrow", "entryWorkshopArrow", "achievementMedalWallEntry"].indexOf(iconName) >= 0)
     return "district-entries-04";
   if (path.startsWith("farm/workshops/bg_workshop_")) return "workshop-horizon-03";
-  if (path.startsWith("farm/workshops/room_")) return "workshop-layers-12";
+  if (path.startsWith("farm/workshops/room_")) return "workshop-layers-13";
   if (path === "farm/workshops/buildings") return "workshop-silhouettes-03";
   if (path === "farm/workshops/town") return "north-lanes-04";
   if (path === "farm/home/bg_farm_sky_hills" || path === "farm/pasture/bg_pasture_fence") return "spring-two-views-04";
@@ -1231,9 +1231,9 @@ const UI_SHEET_FRAMES: Record<string, SheetFrameDefinition> = {
 };
 
 // The kitchen uses eight columns to keep its warmup and boiling frames below 4096px. All frames reuse the same texture.
-[[404,320], [176,248], [316,404], [292,464], [248,412], [296,440]].forEach(([width,height], i) => {
-  const cols = i === 3 ? 8 : 4;
-  for (let frame = 0; frame < (i === 3 ? 49 : i === 4 ? 25 : i === 1 ? 17 : 33); frame++) {
+[[404,320], [176,248], [496,440], [292,464], [248,412], [296,440]].forEach(([width,height], i) => {
+  const cols = i === 2 || i === 3 ? 8 : 4;
+  for (let frame = 0; frame < (i === 2 ? 65 : i === 3 ? 49 : i === 4 ? 25 : i === 1 ? 17 : 33); frame++) {
     const key = "workshopMotion" + (i + 1) + "_" + frame;
     UI_ICON_MAP[key] = UI_ICON_MAP["workshopMotion" + (i + 1) + "_0"];
     UI_SHEET_FRAMES[key] = {

@@ -10,6 +10,20 @@ interface MotionClip {
   loopStart: number;
 }
 
+// Artwork-space centre on the tray and then on the moving wooden peel.
+export function pastryPose(frame: number, i: number, pieces: number) {
+  const t = Math.min(1, Math.max(0, (frame - 55) / 8));
+  const travel = t * t * (3 - 2 * t);
+  const theta = frame < 48 ? (frame - 40) * Math.PI / 4 : 0;
+  const offset = (i - (pieces - 1) / 2) * 46;
+  const depth = Math.sin(theta) * (pieces === 1 ? 1 : i ? 1 : -1);
+  return {
+    x: 280 + Math.cos(theta) * (pieces === 1 && frame < 48 ? 6 : offset) + 329 * travel,
+    y: 407 + 3 * depth + 344 * travel,
+    scale: .96 + .07 * depth,
+  };
+}
+
 // Preview only. No game state, crafting jobs or timers are touched.
 export function openWorkshopPlayer(clips: MotionClip[], standalone = false) {
   const host = document.createElement("div");
@@ -67,8 +81,11 @@ export function openWorkshopPlayer(clips: MotionClip[], standalone = false) {
     const pose = view.selectedIndex === 3 ? clip.count : frame;
     if (pose === clip.count && sheet.height === clip.count/clip.cols*h) return;
     ctx.drawImage(sheet,pose%clip.cols*w,Math.floor(pose/clip.cols)*h,w,h,x-left,y-top,w,h);
-    if (pastry && pose >= clip.loopStart && pose < clip.count) {
-      for (const cx of [252,304]) ctx.drawImage(pastry,cx-left-23,384-top,46,46);
+    if (pastry && pose >= 40 && pose < clip.count) {
+      for (let i=0;i<2;i++) {
+        const p = pastryPose(pose,i,2), w = 43*p.scale;
+        ctx.drawImage(pastry,p.x-left-w/2,p.y-top-w/2,w,w);
+      }
     }
   }
   function play(value: boolean) {

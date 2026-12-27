@@ -26,6 +26,7 @@ import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
 import { showCropMaturityDialog } from "../farm/MainUICropSpeedUp";
+import { pastryPose } from "./WorkshopPlayer";
 import { animateRewardsToInventory } from "../shared/MainUIRewardAnimation";
 import { CraftSystem } from "../../../systems/CraftSystem";
 import { WORKSHOPS, getRecipe, RecipeDef } from "../../../config/RecipeConfig";
@@ -259,7 +260,7 @@ const WORKSHOP_MOTION = [
   [246, 659, 224, 224],
   [244, 586, 404, 320],
   [268, 370, 176, 248],
-  [162, 330, 316, 404],
+  [162, 330, 496, 440],
   [218, 424, 292, 464],
   [261, 484, 248, 412],
   [188, 434, 296, 440],
@@ -268,10 +269,24 @@ const WORKSHOP_MOTION = [
 export function workshopMotionSpec(index: number) {
   const prefix = index === 0 ? "millMotion" : "workshopMotion" + index + "_";
   // The bakery lights the oven and loads the dough once, then bakes in place.
-  const count = index === 4 ? 48 : index === 5 ? 24 : index === 2 ? 16 : 32;
-  const loopStart = index === 4 ? 32 : index === 1 || index === 3 ? 16 : index === 5 ? 8 : 0;
+  const count = index === 3 ? 64 : index === 4 ? 48 : index === 5 ? 24 : index === 2 ? 16 : 32;
+  const loopStart = index === 4 ? 32 : index === 1 ? 16 : index === 5 ? 8 : 0;
   const fps = index === 0 ? 16 : index === 1 ? 8 : 12;
-  return { rect: WORKSHOP_MOTION[index], prefix, count, loopStart, fps, cols: index === 0 || index === 4 ? 8 : 4 };
+  return { rect: WORKSHOP_MOTION[index], prefix, count, loopStart, fps, cols: index === 0 || index === 3 || index === 4 ? 8 : 4 };
+}
+
+// Keep loading and removal at 12 fps even for long recipes. The two
+// loops between those actions scale with the actual job clock.
+function dessertFrame(job: Job, elapsed = job.craftDuration * job.progress / 100) {
+  const tick = Math.floor(elapsed * 12);
+  const start = Math.floor(job.craftDuration * .4 * 12);
+  const end = job.craftDuration * 12 - 16;
+  if (tick < start) return tick % 16;
+  if (tick >= end) return Math.min(63, 48 + tick - end);
+  if (tick < start + 16) return 16 + tick - start;
+  const rise = Math.floor((end - start - 16) * .6);
+  const baking = tick - start - 16;
+  return baking < rise ? 32 + Math.floor(baking * 8 / rise) : 40 + Math.floor((baking - rise) / 2) % 8;
 }
 
 function bindWorkshopAnimation(ui: any, room: Node, index: number) {
@@ -285,41 +300,57 @@ function bindWorkshopAnimation(ui: any, room: Node, index: number) {
   let frame = 0;
   let loop: Tween<Node> | undefined;
   let activeId: number | undefined;
-  let baking = false;
+  let dessert: Job | undefined;
   let tray: Node | undefined;
-  const advance = () => {
-    ui.applyUiIcon(prefix + frame, motion);
-    if (index === 3 && activeId !== undefined && !baking && frame === 15) {
-      frame = 0;
+  let previous = -1;
+  function drawPastry(pose: number) {
+    if (!dessert || previous === pose) return;
+    previous = pose;
+    ui.applyUiIcon(prefix + pose, motion);
+    if (pose < 40) {
+      if (tray) tray.active = false;
       return;
     }
+    if (!tray) {
+      const product = getRecipe(dessert.recipeId)!.product;
+      tray = place(room, "OvenTray", 0, 0, 1, 1);
+      for (let i = 0; i < Math.min(product.count, 2); i++)
+        tray.addChild(ui.createItemIcon(product.itemId, 19, false));
+    }
+    tray.active = true;
+    tray.children.forEach((piece, i) => {
+      const p = pastryPose(pose, i, tray!.children.length);
+      piece.setPosition(interiorSourceXToDialog(p.x), interiorSourceYToDialog(p.y));
+      piece.setScale(p.scale, p.scale, 1);
+    });
+  }
+  const advance = () => {
+    if (dessert) {
+      const elapsed = Math.max(0, (Date.now() - dessert.startTime) / 1000);
+      drawPastry(dessertFrame(dessert, Number.isFinite(elapsed) ? elapsed : undefined));
+      return;
+    }
+    ui.applyUiIcon(prefix + frame, motion);
     if (++frame === count) frame = loopStart;
   };
   return (running: boolean, job?: Job) => {
-    const hot = index === 3 && !!job && job.progress >= 40;
-    if (running === !!loop && activeId === job?.craftId && hot === baking) return;
+    dessert = index === 3 ? job : undefined;
+    if (running === !!loop && activeId === job?.craftId) {
+      if (dessert) advance();
+      return;
+    }
     activeId = job?.craftId;
-    baking = hot;
+    previous = -1;
     loop?.stop();
     loop = undefined;
     if (tray) { tray.removeFromParent(); tray.destroy(); tray = undefined; }
-    if (hot && job) {
-      const product = getRecipe(job.recipeId)!.product;
-      tray = place(room, "OvenTray", interiorSourceXToDialog(278), interiorSourceYToDialog(407), 60, 21);
-      const pieces = Math.min(product.count, 2);
-      for (let i = 0; i < pieces; i++) {
-        const pastry = ui.createItemIcon(product.itemId, 21, false);
-        pastry.setPosition((i - (pieces - 1) / 2) * 23, 0);
-        tray.addChild(pastry);
-      }
-    }
     motion.active = running || split;
     if (!running) {
       if (split) ui.applyUiIcon(prefix + count, motion);
       return;
     }
     const elapsed = job ? job.craftDuration * job.progress / 100 : 0;
-    frame = index === 4 ? Math.min(loopStart, Math.floor(elapsed * fps)) : hot ? 16 : 0;
+    frame = index === 4 ? Math.min(loopStart, Math.floor(elapsed * fps)) : 0;
     advance();
     loop = tween(motion).bindNodeState(true)
       .repeatForever(tween<Node>().delay(1 / fps).call(advance)).start();
@@ -400,8 +431,11 @@ function workshopRecipes(ui: any, room: Node, shop: Workshop, initial: RecipeDef
   const cards = list.map((recipe, i) => {
     const cell = place(content, "CraftRecipe_" + recipe.id, xAt(i), 0, 50, 48);
     const face = place(cell, "Card", 0, 0, 46, 42);
-    const icon: Node = ui.createItemIcon(recipe.product.itemId, 36, true);
+    const icon: Node = ui.createItemIcon(recipe.product.itemId, 33, true);
     cell.addChild(icon);
+    const quantity = place(cell, "Yield", 12, -13, 22, 13);
+    fillRoundRect(quantity, 22, 13, 5, new Color(251,211,127));
+    caption(ui, quantity, "×" + recipe.product.count, 0, 0, 21, 10);
     const fade = icon.getComponent(UIOpacity) || icon.addComponent(UIOpacity);
     const level = caption(ui, cell, "Lv." + recipe.requiredLevel, 0, -11, 44, 11);
     const mark = place(cell, "Selected", 17, 14, 15, 15);
@@ -425,10 +459,11 @@ function workshopRecipes(ui: any, room: Node, shop: Workshop, initial: RecipeDef
     return (selected: RecipeDef, playerLevel: number) => {
       const locked = recipe.requiredLevel > playerLevel;
       const active = selected === recipe;
+      quantity.active = !locked;
       face.active = !active;
       mark.active = active;
       level.node.active = locked;
-      icon.setPosition(0, locked ? 5 : 0);
+      icon.setPosition(locked ? 0 : -2, locked ? 5 : 2);
       fade.opacity = locked ? 90 : 255;
       fillRoundRect(face, 46, 42, 10, new Color(255, 239, 207));
       strokeRoundRect(face, 46, 42, 10, new Color(205, 144, 71), 1.3);
@@ -641,33 +676,27 @@ function drawWorkshopRoom(ui: any, body: Node, shop: Workshop) {
     refresh();
   });
 
-  const title = caption(ui, room, "", -48, -228, 160, 12);
-  const supplies = place(room, "Ingredients", -48, -250, 162, 24);
+  const title = caption(ui, room, "", 82, -225, 94, 11);
+  const supplies = place(room, "Ingredients", -48, -240, 162, 42);
   let shown: RecipeDef | undefined;
   let counts: Label[] = [];
   const missing = () => recipe.materials.find(m => inv.getItemCount(m.itemId) < m.count);
   function updateSupplies() {
     if (shown !== recipe) {
       shown = recipe;
-      setLine(title, ui.itemName(recipe.product.itemId) + " ×" + recipe.product.count +
-        "   " + recipe.craftTime + "秒   " + recipe.cost + "金");
+      setLine(title, recipe.craftTime + "秒   " + recipe.cost + "金");
       for (const child of [...supplies.children]) { child.removeFromParent(); child.destroy(); }
       const n = recipe.materials.length;
-      const step = 162 / n;
+      const step = Math.min(57, 162 / n);
       counts = recipe.materials.map((m, i) => {
-        const slot = place(supplies, m.itemId, (i - (n - 1) / 2) * step, 0, step - 3, 25);
-        const single = n === 1;
-        const size = n >= 3 ? 18 : 21;
-        const icon = ui.createItemIcon(m.itemId, size, true);
-        icon.setPosition(-step / 2 + size / 2 + 5, 0);
+        const slot = place(supplies, m.itemId, (i - (n - 1) / 2) * step, 0, step - 4, 42);
+        const skin = place(slot, "MaterialSkin", 0, 0, step - 4, 42);
+        ui.applyUiIcon("inventorySlotSkin", skin);
+        const icon = ui.createItemIcon(m.itemId, 26, true);
+        icon.setPosition(0, 6);
         slot.addChild(icon);
         tapWorkshop(slot, () => workshopSupplyHint(ui, m.itemId, m.count));
-        const value = caption(ui, slot, "", single ? 34 : size / 2 + 1, 0,
-          single ? 52 : step - size - 8, n >= 3 ? 10 : 12);
-        if (single) {
-          caption(ui, slot, ui.itemName(m.itemId), -27, 0, 49, 12);
-          caption(ui, slot, "›", 67, 1, 13, 16);
-        }
+        const value = caption(ui, slot, "", 0, -15, step - 8, 10);
         return value;
       });
     }
@@ -676,13 +705,9 @@ function drawWorkshopRoom(ui: any, body: Node, shop: Workshop) {
       const text = have + "/" + m.count;
       const label = counts[i];
       if (label.string === text) return;
-      const slot = label.node.parent!;
       const enough = have >= m.count;
-      const w = 162 / counts.length - 4;
-      fillRoundRect(slot, w, 23, 8, enough ? new Color(255, 247, 215) : new Color(255, 226, 196));
-      strokeRoundRect(slot, w, 23, 8, enough ? new Color(213, 155, 77) : new Color(216, 107, 59), 1.3);
       setLine(label, text);
-      label.color = enough ? new Color(64, 106, 43) : new Color(175, 48, 22);
+      label.color = enough ? new Color(102, 60, 30) : new Color(175, 48, 22);
     });
   }
 
@@ -722,7 +747,7 @@ function drawWorkshopRoom(ui: any, body: Node, shop: Workshop) {
   };
   tapWorkshop(active, speed);
   workshopButton(ui, queue, "Speed", "加速", 10, 0, speed, 49, 30);
-  const action = workshopButton(ui, room, "CraftActionButton", shop.verb, 82, -241, () => {
+  const action = workshopButton(ui, room, "CraftActionButton", shop.verb, 82, -247, () => {
     const { finished, running, jobs } = orders();
     if (finished) return collect();
     if (running && ui.workshopPage === "guide") return speedDialog(ui, running);
@@ -731,7 +756,7 @@ function drawWorkshopRoom(ui: any, body: Node, shop: Workshop) {
     if (m) return workshopSupplyHint(ui, m.itemId, m.count);
     if (gm.gold < recipe.cost) return ui.toast("还差 " + (recipe.cost - gm.gold) + " 金币");
     start();
-  }, 94);
+  }, 94, 28);
   let lastId = "";
   let table: ReturnType<typeof setTableProduct> | undefined;
   let singleId: number | undefined;
@@ -776,7 +801,9 @@ function drawWorkshopRoom(ui: any, body: Node, shop: Workshop) {
         setImageProgress(motion, 106, 7, percent / 100, "green", "WorkshopFill");
       }
       const item = getRecipe(running.recipeId)!.product;
-      const activity = shop.index === 3 ? (running.progress < 40 ? "搅拌" : "烘烤") : ui.itemName(item.itemId);
+      const activity = shop.index === 3
+        ? ["搅拌", "入炉", "烘烤", "出炉"][Math.floor(dessertFrame(running) / 16)]
+        : ui.itemName(item.itemId);
       setLine(status, activity + "  " + seconds(running) + "秒");
     }
     setTextButtonLabel(action, finished ? (ready.length > 1 ? "全部领取" : "领取") : speeding ? "加速" :
