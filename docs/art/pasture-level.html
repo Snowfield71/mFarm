@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>牧场等级入口</title><style>
+*{box-sizing:border-box}body{background:#fff4dd;color:#633316;font:700 16px 'Microsoft YaHei',sans-serif;margin:0;padding:20px}main{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:960px;margin:auto}article{container-type:inline-size;text-align:center}section{position:relative;aspect-ratio:752/1359;background:center/100% 100% no-repeat}
+h1{text-align:center;margin:0 0 11px;font-size:22px}small{display:block;font-weight:500;font-size:13px;margin:5px}
+.name{position:absolute;left:50%;top:6.6225%;transform:translate(-50%,-50%);white-space:nowrap;font:900 8.036cqw/1 "Microsoft YaHei",sans-serif;color:#582d18;paint-order:stroke fill;-webkit-text-stroke:2.38cqw #fff6e1;filter:drop-shadow(0 .76cqw .08cqw #56281875);pointer-events:none}
+button{background:none;border:none;font:inherit;color:inherit;padding:0;cursor:pointer}button:focus-visible{outline:2px solid #418341}
+.rank{position:absolute;left:50%;top:14.65%;transform:translate(-50%,-50%);width:26cqw;height:13cqw;display:flex;align-items:center;justify-content:center;gap:.45cqw;font:900 4.7cqw/1 "Microsoft YaHei",sans-serif;background:url(arch-level.png) center / 100% 10cqw no-repeat;filter:drop-shadow(0 .4cqw .12cqw #68310666);text-shadow:0 .28cqw #fff9de;padding-top:.65cqw}
+.well .rank{top:32.3%}.greenhouse .rank{top:15.9%}.rank img{width:6.6cqw;height:6.6cqw}.rank:hover{filter:brightness(1.08)}.rank:active{transform:translate(-50%,-50%) scale(.95)}
+footer{position:absolute;left:9%;width:82%;top:77.6%;height:17.7%;display:flex;flex-direction:column;justify-content:space-evenly;align-items:center;font-size:4.45cqw}
+.row,.cost,.pay{display:flex;align-items:center;justify-content:center;gap:1.4cqw}.row{width:100%;justify-content:space-around}.row img{width:9cqw;height:9cqw;object-fit:contain}
+.pay{background:linear-gradient(#d3f594,#acd65f);border:.45cqw solid #64752c;border-radius:5cqw;padding:1.3cqw 2.5cqw;box-shadow:0 .7cqw #6a6219,inset 0 .6cqw #efffbd;color:#2d5525}
+.pay img{width:6cqw;height:6cqw}.bonus{font-size:4cqw;color:#357036}
+@media(max-width:760px){main{grid-template-columns:1fr;max-width:350px}}
+</style><h1>牧场 · 建筑等级牌<small>点击铭牌查看升级材料与增产效果</small></h1><main></main><script>
+const materials={chicken_coop:['玉米','Vegetables/corn/item_corn'],barn:['小麦','Vegetables/wheat/item_wheat'],flowerhouse:['清水','Processed/item_water'],beehive:['番茄','Vegetables/tomato/item_tomato'],well:['面粉','Processed/item_flour'],greenhouse:['面粉','Processed/item_flour']};
+const base='../../ArtSource/scene-icons/';
+for(const [id,title] of Object.entries({chicken_coop:'温馨鸡舍',barn:'阳光牛棚',greenhouse:'恒温温室',flowerhouse:'缤纷花房',beehive:'甜蜜蜂窝',well:'清泉水井'})){
+const el=document.createElement('article');el.className=id;document.querySelector('main').append(el);
+el.innerHTML='<section style="background-image:url(../../Server/assets/textures/ui/farm/common/interior_scenes/'+id+'/scene_'+id+'.png)"></section>';
+const [mat,file]=materials[id];
+let level={chicken_coop:2,barn:3,greenhouse:1,flowerhouse:4,beehive:2,well:5}[id],detail=true;
+function paint(){
+ const max=level===5;
+ const upgrade=max?'<div>已达最高等级</div><div class="bonus">产量加成 20%</div><button class="back">‹ 返回</button>':
+ '<div>Lv.'+level+'　→　Lv.'+(level+1)+'</div><div class="bonus">增产 '+(level-1)*5+'%　→　'+level*5+'%</div><div class="row"><button class="back">‹ 返回</button><span class="cost"><img src="'+base+'items/'+file+'.png">'+mat+' ×'+level*2+'</span><button class="pay"><img src="'+base+'ui/common/currency/icon_gold.png">'+(100*2**(level-1))+' 升级</button></div>';
+ el.querySelector('section').innerHTML='<div class="name">'+title+'</div><button class="rank" aria-expanded="'+detail+'" aria-label="'+title+'等级 '+level+'">Lv.'+level+(max?'':'<img src="level-up.png" alt="">')+'</button><footer>'+(detail?upgrade:'<div>'+title+' · Lv.'+level+'</div><span class="bonus">产量加成 '+(level-1)*5+'%</span>')+'</footer>';
+ el.querySelector('.rank').onclick=()=>{detail=!detail;paint()};
+ if(detail)el.querySelector('.back').onclick=()=>{detail=false;paint()};
+ if(detail&&!max)el.querySelector('.pay').onclick=()=>{level++;paint()};
+}
+paint();
+}
+</script></html>

@@ -35,6 +35,7 @@ function flushItemTextures() {
     const task = itemTextureQueue.shift()!;
     if (!task.node.isValid || !task.sprite.isValid) continue;
     task.sprite.spriteFrame = task.spriteFrame;
+    ImageCache.getInstance().trackSprite(task.sprite);
     applied++;
   }
   if (itemTextureQueue.length > 0) scheduleItemTextureFlush();
@@ -271,17 +272,25 @@ export function createItemIcon(
   return node;
 }
 
-/** 应用启动阶段已缓存的 UI 图标，不在界面创建期间发起网络请求。 */
-export function applyUiIcon(name: string, node: Node) {
+/** 缓存未命中时按需加载，复用节点仅接受最近请求的图标。 */
+export function applyUiIcon(name: string, node: Node, tint?: number) {
   (node as any).__uiIconRequest = name;
+  (node as any).__uiIconTint = tint;
   const applySpriteFrame = (sf: import("cc").SpriteFrame | null) => {
     if (!sf || !node.isValid || (node as any).__uiIconRequest !== name) return;
     const sprite = node.getComponent(Sprite) || node.addComponent(Sprite);
     sprite.sizeMode = Sprite.SizeMode.CUSTOM;
     sprite.trim = false;
+    const rgb = (node as any).__uiIconTint as number | undefined;
+    if ((node as any).__appliedTint !== rgb) {
+      sprite.color = rgb === undefined ? Color.WHITE : new Color(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
+      (node as any).__appliedTint = rgb;
+    }
     sprite.spriteFrame = sf;
+    imageCache.trackSprite(sprite);
   };
   const imageCache = ImageCache.getInstance();
   const cached = imageCache.getCachedUiIcon(name);
   if (cached) applySpriteFrame(cached);
+  else void imageCache.loadUiIcon(name).then(applySpriteFrame);
 }

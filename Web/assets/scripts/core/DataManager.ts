@@ -17,6 +17,7 @@ export interface FarmGrowth {
 export const SAVE_VERSION = 1;
 export interface SaveData {
     saveVersion?: number;
+    business?: import("./FarmBusiness").Business;
     growth?: FarmGrowth;
     collectedSeals?: string[];
     playerLevel: number;
@@ -36,6 +37,8 @@ export interface SaveData {
     nextCraftId?: number;
     maxCraftTables?: number;
     workshopTables?: number[];
+    workshopLevels?: number[];
+    workshopSites?: { index:number; slot:number; end:number }[];
     ownedWorkshopIds?: number[];
     unlockedRecipes: string[];
     discoveredItems?: string[];
@@ -50,6 +53,8 @@ export interface SaveData {
     claimedTasks?: string[];
     farmOrder?: FarmOrder; // legacy single ticket
     farmOrders?: FarmOrder[];
+    trackedOrderId?: number;
+    lastStarterOrderDate?: string;
     dailySignInDay?: number;
     lastDailySignInDate?: string;
     doubleHarvestCharges?: number;

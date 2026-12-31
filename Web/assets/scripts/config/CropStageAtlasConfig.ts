@@ -1,7 +1,7 @@
 export type CropStageAtlasSeason = "spring" | "summer" | "autumn" | "winter";
 
 export type CropStageAtlasSource = {
-  category: "CropAtlases";
+  category: `CropAtlases/${CropStageAtlasSeason | "base"}`;
   assetId: string;
   row: number;
 };
@@ -52,7 +52,7 @@ export function resolveCropStageAtlasSource(
   if (!placement) return null;
   const variant = season || "base";
   return {
-    category: "CropAtlases",
+    category: `CropAtlases/${variant}`,
     assetId: `crop_stages_${variant}_p${placement.page}`,
     row: placement.row,
   };

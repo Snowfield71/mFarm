@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>阳光牛棚 · 满级原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff4dd;display:grid;place-items:center;min-height:100svh;color:#582d18;font-family:"Microsoft YaHei",sans-serif}
+main{container-type:inline-size;width:min(96vw,54svh,752px)}
+section{position:relative;aspect-ratio:752/1359;background:url('../../Server/assets/textures/ui/farm/common/interior_scenes/barn/scene_barn.png') center/100% 100% no-repeat}
+h1{position:absolute;left:50%;top:6.6225%;transform:translate(-50%,-50%);white-space:nowrap;font:900 8.036cqw/1 "Microsoft YaHei",sans-serif;margin:0;paint-order:stroke fill;-webkit-text-stroke:2.38cqw #fff6e1;filter:drop-shadow(0 .76cqw .08cqw #56281875)}
+.rear,.cow,.front{position:absolute;inset:0;background:url('../../Server/assets/textures/ui/farm/common/interior_scenes/barn/atlas_barn.png') no-repeat;background-size:268.085cqw 180.72cqw;pointer-events:none}
+.rear{background-position:-100cqw 0}.cow{inset:42.826% auto auto 5.85%;width:32.98%;height:17.807%;background-position:-234.043cqw -68.085cqw}.right{left:61.17%;background-position:-234.043cqw -100.266cqw}
+button{font:inherit;border:0;padding:0;background:none;cursor:pointer;color:inherit}
+.bell{position:absolute;top:28.5%;width:36%;left:32%;transform-origin:50% 9%;filter:drop-shadow(0 .56cqw .3cqw #7736085e)}
+.bell img{display:block;width:100%}.bell:before,.bell:after{content:'';position:absolute;top:16%;left:2%;width:4cqw;aspect-ratio:1;background:#fffadd;clip-path:polygon(50% 0,61% 38%,100% 50%,61% 62%,50% 100%,39% 62%,0 50%,39% 38%);animation:shine 4s ease-in-out infinite}
+.bell:after{left:88%;top:6%;animation-delay:-.6s;width:3.2cqw}
+@keyframes shine{0%,26%,100%{transform:scale(.05);opacity:0}13%{transform:scale(1);opacity:1}}
+@keyframes ring{0%,100%{transform:rotate(0)}20%{transform:rotate(-6deg)}45%{transform:rotate(5deg)}65%{transform:rotate(-3deg)}85%{transform:rotate(2deg)}}
+.play{animation:ring .8s ease-out}
+footer{position:absolute;inset:78.3% 9% 5.9%;display:grid;justify-items:center;align-content:space-evenly;font-weight:800;font-size:4cqw}
+.line{display:flex;align-items:center;gap:2cqw;font-size:5.2cqw;color:#824010}.line:before,.line:after{content:'';width:14cqw;height:.34cqw;background:linear-gradient(90deg,transparent,#d18b26)}.line:after{transform:scaleX(-1)}
+small{font-size:3.5cqw;color:#8a5e39}.bonus{display:flex;align-items:center;gap:2cqw;font-size:4.6cqw}.bonus img{width:9cqw;height:9cqw}.bonus b{color:#367431;font-size:5.4cqw}
+@media(prefers-reduced-motion:reduce){.play,.bell:after,.bell:before{animation:none}}
+</style><main><section><h1>阳光牛棚</h1><div class="rear"></div><div class="cow"></div><div class="cow right"></div><div class="front"></div>
+<button class="bell play" aria-label="轻触金铃重播满级效果" onclick="this.classList.remove('play');void this.offsetWidth;this.classList.add('play')"><img src="barn-bell.png" alt="满级麦穗金铃"></button>
+<footer><div class="line">Lv.5　已满级</div><div class="bonus"><img src="../../ArtSource/scene-icons/items/Processed/item_milk.png" alt="">牛奶产量 <b>+20%</b></div><small>所有牛棚共享加成</small></footer></section></main></html>

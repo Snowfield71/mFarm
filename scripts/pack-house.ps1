@@ -4,7 +4,12 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $root=(Resolve-Path "$PSScriptRoot/..").Path
 $src="$root/ArtSource/ui/interior/house"
-$frames=(Get-Content "$root/Server/assets/textures/ui/farm/common/interior_scenes/house_decor_sheet.json" -Raw | ConvertFrom-Json).frames
+$frames=@{}
+$cache=Get-Content "$root/Web/assets/scripts/utils/ImageCache.ts" -Raw
+foreach($match in [regex]::Matches($cache,'(?m)^  (houseDecor\w+): \{ x: (\d+), y: (\d+), width: (\d+), height: (\d+)')){
+ $groups=$match.Groups
+ $frames[$groups[1].Value]=@{x=[int]$groups[2].Value;y=[int]$groups[3].Value;width=[int]$groups[4].Value;height=[int]$groups[5].Value}
+}
 $sheet=[Drawing.Bitmap]::new("$src/controls.png")
 $g=[Drawing.Graphics]::FromImage($sheet)
 $g.InterpolationMode='HighQualityBicubic'

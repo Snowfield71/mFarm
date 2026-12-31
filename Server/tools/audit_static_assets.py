@@ -49,6 +49,32 @@ def normalized_asset(relative: str) -> Path:
     return candidate
 
 
+def misplaced_ui_images() -> list[str]:
+    """Check feature-specific names even when every URL resolves."""
+    rules = (
+        (r"(?:icon_)?ledger(?:_|$)", "ledger/"),
+        (r"(?:order_|meals(?:_|$))", "orders/"),
+        (r"signin_", "signin/"),
+        (r"guide_", "guide/"),
+        (r"blueprints$|^plans$", "farm/common/buildings/"),
+        (r"icon_entry_.*_arrow$", "farm/common/navigation/"),
+        (r"icon_season_", "common/seasons/"),
+        (r"task_tabs_", "task/tabs/"),
+        (r"(?:icon_)?achievement_", "achievement/"),
+    )
+    errors = []
+    for base in (ASSETS / "textures/ui", ROOT / "ArtSource/ui", ROOT / "ArtSource/scene-icons/ui"):
+        for path in base.rglob("*.png"):
+            relative = path.relative_to(base).as_posix()
+            if "retired" in path.parts or "legacy" in path.parts:
+                continue
+            relative = relative.removeprefix("runtime-icons/")
+            for pattern, folder in rules:
+                if re.match(pattern, path.stem) and not relative.startswith(folder):
+                    errors.append(f"{path.relative_to(ROOT).as_posix()} -> {folder}")
+    return sorted(errors)
+
+
 def main() -> int:
     parser = ArgumentParser()
     parser.add_argument(
@@ -75,6 +101,11 @@ def main() -> int:
     categories = string_map(object_block(source, "CATEGORY_MAP", "const ITEM_IMAGE_ID_MAP"))
     item_aliases = string_map(object_block(source, "ITEM_IMAGE_ID_MAP", "function resolveItemImageId"))
     ui_icons = string_map(object_block(source, "UI_ICON_MAP", "type LoadPriority"))
+    # The other four construction keys share the first frame's URL.
+    for key, path in list(ui_icons.items()):
+        if re.fullmatch(r"construction_\w+_0", key):
+            for stage_index in range(1, 5):
+                ui_icons[key[:-1] + str(stage_index)] = path
     building_frames = object_keys(
         object_block(source, "BUILDING_SHEET_FRAMES", "const UI_SHEET_FRAMES")
     )
@@ -89,7 +120,7 @@ def main() -> int:
             relative = "textures/items/Buildings/item_buildings_sheet.png"
         elif stage and stage.group(1) in atlas_layout:
             page = atlas_layout[stage.group(1)]
-            relative = f"textures/items/CropAtlases/item_crop_stages_base_p{page}.png"
+            relative = f"textures/items/CropAtlases/base/item_crop_stages_base_p{page}.png"
         else:
             asset_id = f"{stage.group(1)}_stages" if stage else image_id
             relative = f"textures/items/{category}/item_{asset_id}.png"
@@ -104,7 +135,7 @@ def main() -> int:
         for season in SEASONS:
             if crop_id in atlas_layout:
                 page = atlas_layout[crop_id]
-                relative = f"textures/items/CropAtlases/item_crop_stages_{season}_p{page}.png"
+                relative = f"textures/items/CropAtlases/{season}/item_crop_stages_{season}_p{page}.png"
             else:
                 relative = (
                     f"textures/items/{category}/item_{crop_id}_stages_{season}.png"
@@ -117,6 +148,19 @@ def main() -> int:
         relative = os.path.normpath(f"textures/ui/{filename}.png").replace("\\", "/")
         requested.setdefault(relative, []).append(f"ui:{key}")
 
+    # Use the same path aliases as ImageCache. An unmapped source must never
+    # disappear silently from either the audit or the generated icon index.
+    marker = "const ICON_SHEETS: IconSheet[] = "
+    if marker in source:
+        sheets, _ = json.JSONDecoder().raw_decode(source.split(marker, 1)[1].lstrip())
+        for sheet in sheets:
+            target = "textures/" + sheet["sheet"] + ".png"
+            for key in sheet["frames"]:
+                logical = "textures/" + key + ".png"
+                if logical not in requested:
+                    raise ValueError(f"Unknown or duplicate icon source: {key}")
+                requested.setdefault(target, []).extend(requested.pop(logical))
+
     missing = []
     for relative, callers in sorted(requested.items()):
         if not normalized_asset(relative).is_file():
@@ -126,6 +170,10 @@ def main() -> int:
         path.relative_to(ASSETS).as_posix() for path in ASSETS.rglob("*.png")
     }
     unreferenced = sorted(png_files - set(requested))
+    misplaced = misplaced_ui_images()
+    print(f"misplaced UI images: {len(misplaced)}")
+    for problem in misplaced:
+        print(f"MISPLACED {problem}")
     support_files = sorted(
         path.relative_to(ASSETS).as_posix()
         for path in ASSETS.rglob("*")
@@ -191,6 +239,7 @@ def main() -> int:
                 for url, reason in http_failures
             ],
             "unreferencedPngCount": len(unreferenced),
+            "misplacedUiImages": misplaced,
             "unreferencedPngs": unreferenced,
             "supportFiles": support_files,
             "emptyDirectories": empty_directories,
@@ -202,7 +251,7 @@ def main() -> int:
         )
         print(f"JSON report: {args.json_out}")
 
-    return 1 if missing or http_failures or (args.strict and unreferenced) else 0
+    return 1 if missing or http_failures or (args.strict and (unreferenced or misplaced)) else 0
 
 
 if __name__ == "__main__":

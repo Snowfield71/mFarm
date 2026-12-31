@@ -30,11 +30,16 @@ REQUIRED_FILES = [
     "docs/README.md",
     "docs/development-gates.md",
     "skills/moefarm-indoor-scenes/SKILL.md",
-    "docs/art-design.md",
-    "docs/game-design.md",
-    "docs/items-and-recipes.md",
-    "docs/season-system.md",
-    "docs/technical-architecture.md",
+    "docs/art/art-design.md",
+    "docs/gameplay/game-design.md",
+    "docs/gameplay/items-and-recipes.md",
+    "docs/gameplay/season-system.md",
+    "docs/engineering/technical-architecture.md",
+    "docs/gameplay/indoor-gameplay.md",
+    "docs/engineering/launch-checklist.md",
+    "docs/engineering/runtime-assets.md",
+    "docs/archive/README.md",
+    "docs/world-atlas/README.md",
     "Server/Cargo.toml",
     "Server/.env.example",
     "Web/package.json",
@@ -78,6 +83,8 @@ for manifest in manifest_paths:
 
 link_pattern = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 markdown_paths = list(ROOT.glob("*.md")) + list((ROOT / "docs").rglob("*.md"))
+markdown_paths += [ROOT / name for name in ("Web/README.md", "Server/README.md", "ArtSource/README.md")]
+markdown_paths += list((ROOT / "skills").rglob("SKILL.md"))
 checked_links = 0
 for markdown in markdown_paths:
     for raw_target in link_pattern.findall(markdown.read_text(encoding="utf-8-sig")):

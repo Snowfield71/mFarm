@@ -1,3 +1,4 @@
+import { quantityColor } from "../shared/QuantityColor";
 import {
   Color,
   Graphics,
@@ -252,7 +253,7 @@ export function animateRewardsToInventory(
     icon.setPosition(0, 5);
     bubble.addChild(icon);
     const count: Node = ui.makeLabel(
-      `x${reward.count}`, 9, new Color(102, 60, 30), true, 0, -15, 26, 11,
+      `x${reward.count}`, 9, quantityColor(), true, 0, -15, 26, 11,
     );
     const label = count.getComponent(Label)!;
     label.enableWrapText = false;

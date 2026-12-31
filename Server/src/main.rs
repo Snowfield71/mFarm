@@ -1,3 +1,4 @@
+mod static_assets;
 pub mod db;
 pub mod errors;
 pub mod models;
@@ -9,7 +10,6 @@ use std::sync::Arc;
 use axum::{Router, routing::{get, post}};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
-use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
 
 pub struct AppState {
@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
     // 构建路由
     let app = Router::new()
         // 静态资源服务（图片等）
-        .nest_service("/assets", ServeDir::new(&abs_assets))
+        .nest("/assets", static_assets::router(&abs_assets)?)
         // API 路由
         .route("/api/auth/wx_login", post(handlers::auth::wx_login))
         .route("/api/auth/refresh", post(handlers::auth::refresh_token))

@@ -1,11 +1,13 @@
+import { openLedger } from "../panels/MainUIBusiness";
 import { ImageCache } from "../../../utils/ImageCache";
 import { WORKSHOPS } from "../../../config/RecipeConfig";
-import { openWorkshopPlayer } from "../panels/WorkshopPlayer";
+import { openConstructionPlayer, openProductionQueue, openWorkshopPlayer } from "../panels/WorkshopPlayer";
 import { drawWorkshopHub, workshopMotionSpec } from "../panels/MainUICraftPanel";
 import { updateBottomNavState } from "../panels/MainUIPanelCore";
 import { ACHIEVEMENTS } from "../../../config/AchievementConfig";
 import { PLAYER_TITLES } from "../../../config/TitleConfig";
 import {
+  director, Director,
   BlockInputEvents,
   Button,
   Color,
@@ -23,7 +25,7 @@ import {
 } from "cc";
 import { PREVIEW } from "cc/env";
 import { Design, DEV_FARM } from "../../../config/GameConfig";
-import { fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
+import { drawConstructionFrame, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
 import type { PanelName } from "./MainUITypes";
 import { getSeasonInfo, SEASON_LABELS, Season } from "../../../config/SeasonConfig";
 import { GameManager } from "../../../core/GameManager";
@@ -277,6 +279,7 @@ function syncSeasonPresentation(ui: any, force = false) {
     ? ui.seasonVisualKey.split(":").pop()
     : "";
   ui.seasonVisualKey = key;
+  ui.particleSeason = season;
   if (ui.activeWorld === "workshop") {
     ui.applyUiIcon("bgWorkshop" + SEASON_SUFFIX[season], ui.artBackground);
     ui.workshopRoot.emit("workshop-season", SEASON_SUFFIX[season]);
@@ -296,16 +299,17 @@ function syncSeasonPresentation(ui: any, force = false) {
 }
 
 export function updateSeasonPresentation(ui: any, dt: number) {
-  const season = syncSeasonPresentation(ui);
+  // World switching also synchronizes immediately. No need to re-evaluate
+  // the real-world calendar or allocate a season key on every render frame.
+  ui.seasonCheckIn = (ui.seasonCheckIn || 0) - dt;
+  if (ui.seasonCheckIn <= 0 || !ui.particleSeason) {
+    ui.particleSeason = syncSeasonPresentation(ui);
+    ui.seasonCheckIn = 0.25;
+  }
   if (!ui.seasonEffectLayer?.isValid) return;
-  ui.seasonEffectTimer += dt;
-  const intervals: Record<Season, number> = {
-    spring: 0.3,
-    summer: 0.24,
-    autumn: 0.42,
-    winter: 0.12,
-  };
-  const interval = intervals[season];
+  const season: Season = ui.particleSeason;
+  ui.seasonEffectTimer += Math.min(dt, 0.25);
+  const interval = season === "winter" ? 0.12 : season === "summer" ? 0.24 : season === "spring" ? 0.3 : 0.42;
   while (ui.seasonEffectTimer >= interval) {
     ui.seasonEffectTimer -= interval;
     spawnSeasonParticle(ui, season);
@@ -353,56 +357,62 @@ function spawnSeasonParticle(ui: any, season: Season) {
   particle.setPosition(startX, startY);
   const opacity = particle.getComponent(UIOpacity)!;
   opacity.opacity = season === "summer" ? 175 : season === "winter" ? 205 : 225;
-  const graphics = particle.getComponent(Graphics)!;
-  graphics.clear();
-  if (season === "winter") {
-    const radius = 1.8 + Math.random() * 2.2;
-    graphics.fillColor = new Color(255, 255, 255, 235);
-    graphics.circle(0, 0, radius);
-    graphics.fill();
-  } else if (season === "autumn") {
-    const colors = [
-      new Color(226, 132, 45, 245),
-      new Color(205, 94, 43, 245),
-      new Color(235, 171, 55, 245),
-      new Color(167, 112, 49, 245),
-    ];
-    graphics.fillColor = colors[Math.floor(Math.random() * colors.length)];
-    graphics.ellipse(0, 0, 5.5, 2.8);
-    graphics.fill();
-    graphics.strokeColor = new Color(120, 74, 39, 210);
-    graphics.lineWidth = 1;
-    graphics.moveTo(-4, 0);
-    graphics.lineTo(5, 0);
-    graphics.stroke();
+  // The pooled node keeps its own random drawing. Rebuild geometry only on a season change.
+  if ((particle as any).__drawnSeason !== season) {
+    (particle as any).__drawnSeason = season;
+    const graphics = particle.getComponent(Graphics)!;
+    graphics.clear();
+    if (season === "winter") {
+      const radius = 1.8 + Math.random() * 2.2;
+      graphics.fillColor = new Color(255, 255, 255, 235);
+      graphics.circle(0, 0, radius);
+      graphics.fill();
+    } else if (season === "autumn") {
+      const colors = [
+        new Color(226, 132, 45, 245),
+        new Color(205, 94, 43, 245),
+        new Color(235, 171, 55, 245),
+        new Color(167, 112, 49, 245),
+      ];
+      graphics.fillColor = colors[Math.floor(Math.random() * colors.length)];
+      graphics.ellipse(0, 0, 5.5, 2.8);
+      graphics.fill();
+      graphics.strokeColor = new Color(120, 74, 39, 210);
+      graphics.lineWidth = 1;
+      graphics.moveTo(-4, 0);
+      graphics.lineTo(5, 0);
+      graphics.stroke();
+      particle.angle = Math.random() * 180;
+    } else if (season === "spring") {
+      const petalColors = [
+        new Color(255, 187, 205, 238),
+        new Color(255, 218, 227, 242),
+        new Color(250, 244, 229, 235),
+      ];
+      graphics.fillColor =
+        petalColors[Math.floor(Math.random() * petalColors.length)];
+      graphics.ellipse(0, 0, 4.8, 2.5);
+      graphics.fill();
+      graphics.strokeColor = new Color(205, 126, 145, 155);
+      graphics.lineWidth = 0.8;
+      graphics.ellipse(0, 0, 4.8, 2.5);
+      graphics.stroke();
+      particle.angle = Math.random() * 180;
+    } else {
+      const radius = 1.3 + Math.random() * 1.8;
+      graphics.fillColor =
+        Math.random() > 0.35
+          ? new Color(255, 229, 105, 215)
+          : new Color(191, 231, 122, 205);
+      graphics.circle(0, 0, radius);
+      graphics.fill();
+      graphics.strokeColor = new Color(255, 249, 194, 120);
+      graphics.lineWidth = 1.2;
+      graphics.circle(0, 0, radius + 1.4);
+      graphics.stroke();
+    }
+  } else if (season === "autumn" || season === "spring") {
     particle.angle = Math.random() * 180;
-  } else if (season === "spring") {
-    const petalColors = [
-      new Color(255, 187, 205, 238),
-      new Color(255, 218, 227, 242),
-      new Color(250, 244, 229, 235),
-    ];
-    graphics.fillColor =
-      petalColors[Math.floor(Math.random() * petalColors.length)];
-    graphics.ellipse(0, 0, 4.8, 2.5);
-    graphics.fill();
-    graphics.strokeColor = new Color(205, 126, 145, 155);
-    graphics.lineWidth = 0.8;
-    graphics.ellipse(0, 0, 4.8, 2.5);
-    graphics.stroke();
-    particle.angle = Math.random() * 180;
-  } else {
-    const radius = 1.3 + Math.random() * 1.8;
-    graphics.fillColor =
-      Math.random() > 0.35
-        ? new Color(255, 229, 105, 215)
-        : new Color(191, 231, 122, 205);
-    graphics.circle(0, 0, radius);
-    graphics.fill();
-    graphics.strokeColor = new Color(255, 249, 194, 120);
-    graphics.lineWidth = 1.2;
-    graphics.circle(0, 0, radius + 1.4);
-    graphics.stroke();
   }
   layer.addChild(particle);
   const target = new Vec3(startX + drift, -vs.height / 2 - 24, 0);
@@ -1594,17 +1604,24 @@ function drawWorldSwitchArrow(ui: any, button: Node, pointsLeft: boolean, target
 
 }
 
-export function switchWorld(ui: any, target?: World) {
+export function switchWorld(ui: any, target?: World, arrived?: () => void) {
   if (ui.worldSwitching) return;
   const next: World =
     target || (ui.activeWorld === "farm" ? "pasture" : "farm");
-  if (next === ui.activeWorld) return;
+  if (next === ui.activeWorld) return arrived?.();
   const gm = GameManager.getInstance();
   if (next === "pasture" && !gm.pastureUnlocked) {
     ui.toast(gm.playerLevel === 5 ? "小葵：再升一级，就能去牧场养小鸡啦！" : "牧场将在 Lv.6 开放");
     return;
   }
   ui.worldSwitching = true;
+  const switchStart = Date.now();
+  // Start the destination during curtain entry, after all unlock checks.
+  const season = getSeasonInfo().season;
+  const suffix = SEASON_SUFFIX[season];
+  void ImageCache.getInstance().preloadUiIcons(next === "workshop"
+    ? ["bgWorkshop" + suffix]
+    : [getSeasonBackgroundIcon(next, season), (next === "farm" ? "field" : "buildingPad") + suffix]);
   ui.closeSeedBubble();
   ui.closeBuildingBubble();
 
@@ -1684,6 +1701,9 @@ export function switchWorld(ui: any, target?: World) {
     .call(() => {
       cloudRoot.destroy();
       ui.worldSwitching = false;
+      ui.previewTools?.world(next, Date.now()-switchStart);
+      arrived?.();
+      ui.warmRooms();
     })
     .start();
   tween(right)
@@ -1908,10 +1928,10 @@ function drawBottomNavBackground(node: Node, w: number, h: number) {
 
 export function layoutResponsiveFeaturePanels(ui: any) {
   const vs = view.getVisibleSize();
-  layoutSideEntries(ui);
   const layoutKey = `${vs.width}x${vs.height}`;
   if (ui.featurePanelLayoutKey === layoutKey) return;
   ui.featurePanelLayoutKey = layoutKey;
+  layoutSideEntries(ui);
   const panelH = 540;
   const bottomNavH = 82;
   const scale = vs.width / Design.WIDTH;
@@ -1935,6 +1955,7 @@ export function layoutResponsiveFeaturePanels(ui: any) {
     if (panel === ui.panels.signIn)
       panel.getChildByName("Body")?.getChildByName("SignInShade")?.emit("sign-layout");
   }
+  ui.dialogRoot?.getChildByName("BusinessFrame")?.emit("feature-layout");
 }
 
 function layoutSideEntries(ui: any) {
@@ -1963,7 +1984,6 @@ function layoutSideEntries(ui: any) {
   const primaryX = ui.activeWorld === "farm" ? x : -x;
   ui.worldSwitchButton?.setPosition(primaryX, signY);
   ui.secondWorldButton?.setPosition(-primaryX, signY);
-  ui.node.getChildByName("TitleEntry")?.setPosition(x, signY + gap);
   const hiddenAction = ui.node.getChildByName(
     ui.activeWorld === "pasture" ? "HarvestAllButton" : "PastureCollectAllButton",
   );
@@ -2173,121 +2193,92 @@ export function createCatalogEntry(ui: any) {
   ui.node.addChild(entry);
 }
 
-function createHonorEntry(ui: any, medal: boolean) {
-  const entry = child(ui.node, medal ? "MedalEntry" : "TitleEntry", -Design.WIDTH / 2 + 20, medal ? 107 : 53, 38, 46);
-  // Keep both shortcuts below modal panels, including the sign-in shade.
-  if (ui.panels?.inventory) entry.setSiblingIndex(ui.panels.inventory.getSiblingIndex());
-  addBoostQuickEntryBackground(entry, medal ? new Color(255, 210, 111) : new Color(174, 215, 255));
-  ui.applyUiIcon(medal ? "achievementMedalWallEntry" : "titleCategoryLevel", child(entry, "Icon", 0, -1, 31, 31));
-
-  const dot = child(entry, "Badge", 14, 17, 10, 10);
-  fillRoundRect(dot, 10, 10, 5, new Color(247, 70, 66));
-  dot.active = false;
-  entry.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-    event?.stopPropagation?.();
-    const gm = GameManager.getInstance();
-    if (medal) {
-      const pending = ACHIEVEMENTS.find(a => gm.achievements.indexOf(a.id) >= 0 && gm.claimedAchievements.indexOf(a.id) < 0);
-      if (pending) {
-        ui.achievementCategory = pending.category;
-        ui.focusMedalId = pending.id;
-      }
-      ui.showPanel("achievement");
-    } else {
-      const pending = PLAYER_TITLES.find(t => gm.isPlayerTitleUnlocked(t) && gm.claimedTitleIds.indexOf(t.id) < 0);
-      if (pending) {
-        ui.titleDialogSelectedId = pending.id;
-        ui.focusTitleId = pending.id;
-      }
-      ui.showTitleDialog(pending?.category);
-    }
-  });
-}
-
 export function createDailySignInEntry(ui: any) {
-  createHonorEntry(ui, true);
-  createHonorEntry(ui, false);
-  const entry = new Node("DailySignInEntry");
-  entry.setPosition(-Design.WIDTH / 2 + 20, -55);
-  entry.addComponent(UITransform).setContentSize(38, 46);
-  fillRoundRect(entry, 38, 46, 13, new Color(255, 255, 255, 255));
-  strokeRoundRect(entry, 38, 46, 13, new Color(105, 174, 86, 180), 2);
-
-  const tile = child(entry, "CalendarTile", 0, -1, 32, 36);
-  fillRoundRect(tile, 32, 36, 9, new Color(240, 168, 70, 255));
-  ui.applyUiIcon("entryCalendar", child(entry, "CalendarIcon", 0, -1, 28, 28));
-
-  const badge = new Node("Badge");
-  badge.setPosition(13, 17);
-  badge.active = false;
-  const badgeG = badge.addComponent(Graphics);
-  badgeG.fillColor = new Color(247, 70, 66, 255);
-  badgeG.circle(0, 0, 5.5);
-  badgeG.fill();
-  badgeG.strokeColor = new Color(255, 242, 211, 255);
-  badgeG.lineWidth = 1.5;
-  badgeG.circle(0, 0, 5.5);
-  badgeG.stroke();
-  entry.addChild(badge);
-
-  entry.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-    event?.stopPropagation?.();
-    tween(entry)
-      .to(0.06, { scale: new Vec3(0.92, 0.92, 1) }, { easing: "quadOut" })
-      .to(0.12, { scale: new Vec3(1, 1, 1) }, { easing: "backOut" })
-      .start();
-    ui.showPanel("signIn");
+  const launcher = child(ui.node,"MoreEntry",-Design.WIDTH / 2 + 20,-55,38,46);
+  const tile = addBoostQuickEntryBackground(launcher,new Color(255,232,158));
+  ["entryCalendar","achievementMedalWallEntry","titleCategoryLevel","entryLedger"].forEach((key,i) =>
+    ui.applyUiIcon(key,child(tile,"Shortcut"+i,i%2?7:-7,i<2?7:-7,14,14)));
+  function dot(entry:Node,x:number,y:number) {
+    const badge = child(entry,"Badge",x,y,10,10);
+    fillRoundRect(badge,10,10,5,new Color(240,69,48));
+    strokeRoundRect(badge,10,10,5,new Color(255,249,210),1);
+    badge.active=false;
+  }
+  dot(launcher,14,17);
+  const size=view.getVisibleSize();
+  const menu=child(ui.node,"MoreMenu",0,0,size.width,size.height);
+  menu.active=false;
+  const mask=child(menu,"Shade",0,0,size.width,size.height);
+  fillRoundRect(mask,size.width,size.height,0,new Color(43,25,13,135));
+  mask.addComponent(Button).node.on(Node.EventType.TOUCH_END,()=>{menu.active=false});
+  const paper=child(menu,"Paper",0,0,312,238);
+  ui.applyUiIcon("inventorySellDialogBg",paper);
+  paper.addComponent(BlockInputEvents);
+  paper.addChild(ui.makeLabel("更多功能",19,new Color(88,45,24),true,0,86,165,28));
+  const close=child(menu,"Close",123,85,42,42);
+  ui.applyUiIcon("roomCloseCross",child(close,"Cross",0,0,23,23));
+  function press(target:Node, action:()=>void) {
+    target.addComponent(Button).node.on(Node.EventType.TOUCH_END,(event:any)=>{
+      event?.stopPropagation?.();
+      if(!menu.active)return;
+      menu.active=false;
+      action();
+    });
+  }
+  press(close,()=>{});
+  function shortcut(name:string,title:string,i:number,key:string,action:()=>void,tool=false) {
+    const entry=child(menu,name,(i%3-1)*90,i<3?30:-55,84,78);
+    const icon=child(entry,"Icon",0,11,43,43);
+    if(tool) icon.addChild(ui.createItemIcon(key,43,true));
+    else ui.applyUiIcon(key,icon);
+    entry.addChild(ui.makeLabel(title,13,new Color(91,48,25),true,0,-24,82,19));
+    if(i<3)dot(entry,20,28);
+    press(entry,action);
+    return entry;
+  }
+  shortcut("DailySignInEntry","每日签到",0,"entryCalendar",()=>ui.showPanel("signIn"));
+  shortcut("MedalEntry","成就",1,"achievementMedalWallEntry",()=>{
+    const gm=GameManager.getInstance();
+    const pending=ACHIEVEMENTS.find(a=>gm.achievements.indexOf(a.id)>=0&&gm.claimedAchievements.indexOf(a.id)<0);
+    if (pending) ui.achievementCategory = pending.category;
+    ui.showPanel("achievement");
   });
-  ui.node.addChild(entry);
+  shortcut("TitleEntry","称号",2,"titleCategoryLevel",()=>{
+    const gm=GameManager.getInstance();
+    const pending=PLAYER_TITLES.find(t=>gm.isPlayerTitleUnlocked(t)&&gm.claimedTitleIds.indexOf(t.id)<0);
+    if(pending){ui.titleDialogSelectedId=pending.id;ui.focusTitleId=pending.id}
+    ui.showTitleDialog(pending?.category);
+  });
+  shortcut("LedgerEntry","经营账本",3,"entryLedger",()=>openLedger(ui));
+  const boosts=["doubleHarvestCard","goldBoostCard"].map((id,i)=>{
+    const entry=shortcut("BoostQuick_"+id,i?"金币加倍":"双倍收获",4+i,id,()=>{
+      const slot=InventorySystem.getInstance().slots.findIndex(s=>s?.itemId===id && s.count>0);
+      if(slot<0){ui.toast("背包中暂无该道具");return}
+      ui.useInventoryTool(slot);
+    },true);
+    const count=ui.makeLabel("",12,new Color(91,48,25),true,21,-6,42,17);
+    const outline=count.addComponent(LabelOutline);
+    outline.width=2;
+    outline.color=new Color(255,247,222);
+    entry.addChild(count);
+    return {id,count:count.getComponent(Label)!};
+  });
+  launcher.addComponent(Button).node.on(Node.EventType.TOUCH_END,(event:any)=>{
+    event?.stopPropagation?.();
+    if(ui.dialogRoot?.active||ui.worldSwitching||menu.active)return;
+    for(const {id,count} of boosts)count.string="×"+InventorySystem.getInstance().getItemCount(id);
+    menu.active=true;
+    if(ui.dialogRoot?.isValid)menu.setSiblingIndex(ui.dialogRoot.getSiblingIndex()-1);
+  });
   raiseFeaturePanels(ui);
 }
 
 export function refreshBoostEntries(ui: any, changedBoostId?: string) {
-  const inv = InventorySystem.getInstance();
   const gm = GameManager.getInstance();
-  if (!inv || !gm) return;
-  const harvestCards = inv.getItemCount("doubleHarvestCard");
-  const goldCards = inv.getItemCount("goldBoostCard");
-  const key = `${harvestCards}/${goldCards}/${gm.doubleHarvestCharges}/${gm.goldBoostCharges}`;
+  if (!gm) return;
+  const key = gm.doubleHarvestCharges + "/" + gm.goldBoostCharges;
   if (ui.boostUiKey === key) return;
   ui.boostUiKey = key;
-  ui.node.getChildByName("BoostQuickEntries")?.destroy();
-
-  const quickRoot = new Node("BoostQuickEntries");
-  quickRoot.setPosition(-Design.WIDTH / 2 + 20, -109);
-  ui.node.addChild(quickRoot);
-  // Boost tickets belong to the world HUD. Rebuilding them while an indoor
-  // dialog is open must never append them above the modal artwork.
-  if (ui.dialogRoot?.isValid) {
-    quickRoot.setSiblingIndex(Math.max(0, ui.dialogRoot.getSiblingIndex() - 1));
-  }
-  const quickItems = [
-    { id: "doubleHarvestCard", count: harvestCards, label: "双倍收获" },
-    { id: "goldBoostCard", count: goldCards, label: "金币加倍" },
-  ].filter(item => item.count > 0);
-  quickItems.forEach((item, index) => {
-    const button = new Node(`BoostQuick_${item.id}`);
-    button.addComponent(UITransform).setContentSize(38, 46);
-    button.setPosition(0, -index * 54);
-    addBoostQuickEntryBackground(
-      button,
-      item.id === "goldBoostCard"
-        ? new Color(240, 168, 70, 255)
-        : new Color(144, 210, 143, 255),
-    );
-    const icon = ui.createItemIcon(item.id, 31, true);
-    icon.setPosition(0, -1);
-    button.addChild(icon);
-    button.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
-      event?.stopPropagation?.();
-      gm.useTool(item.id);
-      ui.boostUiKey = "";
-      refreshBoostEntries(ui, item.id);
-    });
-    quickRoot.addChild(button);
-  });
-  raiseFeaturePanels(ui);
-
   const active = [
     { id: "doubleHarvestCard", count: gm.doubleHarvestCharges, text: "\u53cc\u500d\u6536\u83b7\u5269\u4f59" },
     { id: "goldBoostCard", count: gm.goldBoostCharges, text: "\u91d1\u5e01\u52a0\u500d\u5269\u4f59" },
@@ -2400,14 +2391,50 @@ export function mountPreviewTools(ui: any) {
   player.onclick = () => {
     closePlayer?.();
     const cache = ImageCache.getInstance();
-    closePlayer = openWorkshopPlayer(WORKSHOPS.map(({ name, index }) => {
+    closePlayer = openWorkshopPlayer(WORKSHOPS.map(({ name, index, recipes }) => {
       const spec = workshopMotionSpec(index);
-      return { ...spec, name, room: cache.getUiIconUrl("workshopRoom" + index),
-        pastry: index === 3 ? cache.getItemUrl("cookie") : undefined,
+      return { ...spec, packed: cache.motionRects, name, room: cache.getUiIconUrl("workshopRoom" + index),
+        recipes: recipes.map(r => ({
+          name: ui.itemName(r.product.itemId), product: r.product.itemId, duration: r.craftTime,
+          material: r.materials[0].itemId, count: r.product.count, food: [3,4,5].indexOf(index) >= 0 ? cache.previewIcon(r.product.itemId) : undefined,
+          garnish: index === 4 && r.materials[1] ? cache.previewIcon(r.materials[1].itemId) : undefined,
+          ingredient: index === 4 || index === 5 ? cache.previewIcon(r.materials[0].itemId) : undefined,
+        })),
+        idle: index ? cache.getUiIconUrl(spec.prefix+spec.count) : undefined,
+        parts: cache.getUiIconUrl("processPart8"),
+        egg: index === 4 ? cache.previewIcon("friedEgg") : undefined,
+        pastry: index === 3 ? cache.previewIcon("cookie") : undefined,
         sheet: cache.getUiIconUrl(spec.prefix + "0") };
     }));
   };
-  panel.append(heading,stats,grid,note,player);
+  const queue = document.createElement("button");
+  queue.textContent = "生产队列";
+  queue.onclick = () => {
+    closePlayer?.();
+    const cache = ImageCache.getInstance();
+    closePlayer = openProductionQueue([cache.previewIcon("workshopQueue1", true), cache.previewIcon("workshopQueue2", true)]);
+  };
+  const construction = document.createElement("button");
+  construction.textContent = "建造动画";
+  construction.onclick = () => {
+    closePlayer?.();
+    const cache = ImageCache.getInstance();
+    const pasture = ["chickenCoop","barn","beehive","fourSeasonGreenhouse","garden","house","warehouse","well"];
+    const choices = [
+      ...pasture.map(id => ({id,name:ui.itemName(id),art:cache.previewIcon(id),pasture:true})),
+      ...WORKSHOPS.map(({name,index}) => ({id:"workshop"+index,name,art:cache.previewIcon("workshop"+index,true),pasture:false})),
+    ];
+    closePlayer = openConstructionPlayer(choices, key => cache.previewIcon(key,true), drawConstructionFrame);
+  };
+  const previews = document.createElement("div");
+  const meter = mountPerformanceMeter(root, ui, gm);
+  meter.button.addEventListener("click", () => {
+    panel.hidden = true;
+    toggle.textContent = "调试";
+    clamp();
+  });
+  previews.append(player, queue, construction, meter.button);
+  panel.append(heading,stats,grid,note,previews);
   root.append(css,toggle,panel);
   document.body.appendChild(host);
 
@@ -2478,5 +2505,135 @@ export function mountPreviewTools(ui: any) {
     clamp();
   };
   window.addEventListener("resize",clamp);
-  return {refresh,dispose() { closePlayer?.(); window.removeEventListener("resize",clamp);host.remove(); }};
+  return {refresh,room:meter.room,world:meter.world,dispose() { meter.dispose(); closePlayer?.(); window.removeEventListener("resize",clamp);host.remove(); }};
+}
+
+// Preview only. Attach the frame listener only while the meter is visible.
+function mountPerformanceMeter(root: ShadowRoot, ui: any, gm: GameManager) {
+  const button = document.createElement("button");
+  button.textContent = "性能监控";
+
+  const box = document.createElement("aside");
+  box.style.cssText = "position:fixed;left:6px;top:6px;pointer-events:none;background:#142c26ed;border:1px solid #81bc95;border-radius:12px;padding:9px 11px;width:min(245px,86vw);box-shadow:0 3px 10px #0003";
+  const headline = document.createElement("b");
+  headline.style.cssText = "font:700 14px system-ui;color:#ffdf92;font-variant-numeric:tabular-nums";
+  const details = document.createElement("pre");
+  details.style.cssText = "margin:6px 0 0;font:12px/1.6 system-ui;color:#e1ffec;white-space:pre-wrap;font-variant-numeric:tabular-nums";
+  const actions = document.createElement("nav");
+  actions.style.cssText = "display:flex;gap:6px;margin-top:7px;pointer-events:auto";
+  const cache = ImageCache.getInstance();
+  const maps: Record<string,string> = {farm:"农场",pasture:"牧场",workshop:"工坊"};
+  const rooms: Record<string,string> = {chickenCoop:"鸡舍",barn:"牛棚",garden:"花房",
+    fourSeasonGreenhouse:"温室",beehive:"蜂房",well:"水井",warehouse:"仓库",house:"住宅"};
+  let roomText = "室内等待　—", worldText = "地图切换　—";
+  let active = false, start = 0, last = 0, frames = 0, worst = 0, longFrames = 0;
+  let peak = 0, baseAttempts = 0, baseHits = 0, baseCalls = 0, baseEvicted = 0, baseTime = 0;
+  const mb = (bytes: number) => (bytes / 1048576).toFixed(1);
+  function resetClock() {
+    frames = worst = 0;
+    start = last = performance.now();
+  }
+  function reset() {
+    const m = cache.previewMetrics();
+    baseAttempts=m.attempts; baseHits=m.hits; baseCalls=m.calls; baseEvicted=m.evicted;
+    baseTime=performance.now();
+    longFrames=peak=0;
+    roomText="室内等待　—"; worldText="地图切换　—";
+    headline.textContent="正在采样…";
+    details.textContent="";
+    resetClock();
+  }
+  function draw() {
+    if(document.hidden) return;
+    const now=performance.now(), elapsed=now-start, delta=now-last;
+    last=now;
+    frames++;
+    worst=Math.max(worst,delta);
+    if(delta>50) longFrames++;
+    if(elapsed<1000) return;
+    const fps=Math.round(frames*1000/elapsed);
+    headline.textContent=fps+" FPS   ·   "+(elapsed/frames).toFixed(1)+" ms   ·   "+(maps[ui.activeWorld] || "场景");
+    if (!details.hidden) {
+      const device=director.root?.device;
+      const scene=director.getScene();
+      const stack:Node[]=scene ? [scene] : [];
+      let nodes=0, tweens=0;
+      while(stack.length) {
+        const n=stack.pop()!;
+        if(!n.activeInHierarchy) continue;
+        nodes++;
+        tweens+=Tween.getRunningCount(n);
+        for(const child of n.children) stack.push(child);
+      }
+      const m=cache.previewMetrics(), calls=m.calls-baseCalls;
+      peak=Math.max(peak,m.bytes);
+      const hits=calls ? ((m.hits-baseHits)*100/calls).toFixed(1)+"%" : "—";
+      let bytes=0, records=0;
+      for(const e of performance.getEntriesByType("resource") as PerformanceResourceTiming[]) {
+        if(e.startTime<baseTime || e.name.indexOf("/assets/textures/")<0) continue;
+        records++;
+        bytes+=e.transferSize || 0;
+      }
+      const boot=gm.startupMetrics;
+      details.textContent=[
+        "最慢帧 "+Math.round(worst)+" ms   ·   累计 >50 ms "+longFrames+" 帧",
+        "绘制调用 "+(device?.numDrawCalls ?? "—")+"   ·   三角形 "+(device?.numTris ?? "—"),
+        "活跃节点 "+nodes+"   ·   节点缓动 "+tweens,
+        "图片缓存 "+m.textures+" 张   ·   切片 "+m.slices,
+        "估算 "+mb(m.bytes)+" MiB   ·   峰值 "+mb(peak)+" MiB",
+        "加载尝试 "+(m.attempts-baseAttempts)+"   ·   缓存命中 "+hits,
+        "下载中 "+m.active+"   ·   排队 "+m.queued+"   ·   回收 "+(m.evicted-baseEvicted),
+        "浏览器记录 "+records+"   ·   传输 "+(bytes ? mb(bytes)+" MiB" : "—"),
+        boot ? "首屏源图 "+boot.sources+" 张   ·   失败 "+boot.failed : "首屏统计中…",
+        boot?.startMs ? "导航至游戏启动 "+boot.startMs+" ms" : "",
+        boot ? "预载 "+boot.preloadMs+" ms   ·   揭幕 "+(boot.revealMs || "…")+" ms" : "",
+        worldText,roomText
+      ].filter(Boolean).join("\n");
+    }
+    frames=worst=0;
+    start=now;
+  }
+  function setActive(value:boolean) {
+    if(active===value) return;
+    active=value;
+    button.textContent=value ? "关闭性能监控" : "性能监控";
+    if(value) {
+      root.appendChild(box);
+      headline.textContent="正在采样…";
+      details.textContent="";
+      resetClock();
+      director.on(Director.EVENT_AFTER_DRAW,draw);
+      document.addEventListener("visibilitychange",resetClock);
+    } else {
+      director.off(Director.EVENT_AFTER_DRAW,draw);
+      document.removeEventListener("visibilitychange",resetClock);
+      box.remove();
+    }
+  }
+  function action(label:string,run:()=>void) {
+    const el=document.createElement("button");
+    el.style.cssText="flex:1;padding:3px;font-size:12px";
+    el.textContent=label;
+    el.onclick=run;
+    actions.appendChild(el);
+    return el;
+  }
+  const fold=action("精简",()=>{
+    details.hidden=!details.hidden;
+    fold.textContent=details.hidden?"展开":"精简";
+  });
+  action("重测",reset);
+  action("关闭",()=>setActive(false));
+  box.append(headline,details,actions);
+  button.onclick=()=>setActive(!active);
+  if(new URLSearchParams(location.search).get("perf")==="1") setActive(true);
+  return {
+    button,
+    world(id:string,ms:number) { worldText="切换至"+(maps[id]||id)+"　"+ms+" ms"; },
+    room(id:string|number,status:string,ms:number) {
+      const name=typeof id==="number" ? WORKSHOPS[id]?.name : rooms[id] || id;
+      roomText=(name || "工坊")+" · "+status+"　"+ms+" ms";
+    },
+    dispose() { setActive(false); }
+  };
 }

@@ -1,6 +1,6 @@
 /**
  * 物品配置 - 萌田农场
- * 基于 docs/items-and-recipes.md 详细设计
+ * 对应 docs/gameplay/items-and-recipes.md
  */
 import type { Season } from "./SeasonConfig";
 
@@ -21,6 +21,8 @@ export interface ItemDef {
   category: ItemCategory;
   description: string;
   bagAction?: "祈愿" | "开启" | "兑换";
+  /** Tool can be activated here without a target in another scene. */
+  useFromBag?: boolean;
   sellPrice: number;
   buyPrice?: number;
   unlockLevel: number;
@@ -1688,6 +1690,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
   },
   doubleHarvestCard: {
     id: "doubleHarvestCard",
+    useFromBag: true,
     name: "双倍收获卡",
     category: ItemCategory.TOOL,
     description: "下次收获数量×2",
@@ -1698,6 +1701,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
   },
   goldBoostCard: {
     id: "goldBoostCard",
+    useFromBag: true,
     name: "金币加倍券",
     category: ItemCategory.TOOL,
     description: "下次出售金币×2",
@@ -1708,6 +1712,7 @@ export const ITEM_DB: Record<string, ItemDef> = {
   },
   universalSeed: {
     id: "universalSeed",
+    useFromBag: true,
     name: "万能种子",
     category: ItemCategory.TOOL,
     description: "开出1个随机种子",

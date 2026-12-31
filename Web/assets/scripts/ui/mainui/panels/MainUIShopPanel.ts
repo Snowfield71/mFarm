@@ -1,3 +1,4 @@
+import { goldPriceColor, quantityColor } from "../shared/QuantityColor";
 /** Extracted from MainUIPanels.ts; preserves the original UI behavior. */
 import {
   Button,
@@ -571,12 +572,16 @@ export function getMarketplaceItems(category: string): MarketItem[] {
 // Like the craft list, keep the full scroll range and lazily mount rows.
 // Retain visited cards in this panel so returning to a row reuses its nodes.
 export function marketplaceWindow(count: number, pitch: number, height: number, cols: number,
-    mount: (index:number)=>Node) {
+    mount: (index:number)=>Node, split=count, header=0) {
   const cache = new Map<number,Node>();
   let first = -1, last = -1;
   return (offset:number) => {
-    const start = Math.max(0,Math.floor(offset/pitch)-1)*cols;
-    const end = Math.min(count,(Math.ceil((offset+height)/pitch)+1)*cols);
+    const boundary = header + Math.ceil(split / cols) * pitch;
+    const indexAt = (y:number, round:(n:number)=>number) => y < boundary
+      ? Math.min(split, Math.max(0,round((y-header)/pitch))*cols)
+      : split + Math.max(0,round((y-boundary-header)/pitch))*cols;
+    const start = Math.max(0,indexAt(offset,Math.floor)-cols);
+    const end = Math.min(count,indexAt(offset+height,Math.ceil)+cols);
     if (first === start && last === end) return;
     for (let i=first;i<last;i++) if (i<start || i>=end) cache.get(i)!.active=false;
     for (let i=start;i<end;i++) {
@@ -602,10 +607,12 @@ export function drawMarketplaceGrid(
   items: MarketItem[],
 ) {
   const viewportW = 284;
-  const viewportH = 329;
+  const seeds = ui.shopCategory === "seeds";
+  const viewportH = seeds ? 337 : 329;
+  const viewportY = seeds ? -54 : -58;
   const viewport = new Node("MarketplaceViewport");
   viewport.addComponent(UITransform).setContentSize(viewportW, viewportH);
-  viewport.setPosition(0, -58);
+  viewport.setPosition(0, viewportY);
   viewport.addComponent(Mask);
   body.addChild(viewport);
 
@@ -614,11 +621,15 @@ export function drawMarketplaceGrid(
   const cellH = 136;
   const gapX = 8;
   const gapY = 9;
-  const rows = Math.max(1, Math.ceil(items.length / cols));
+  const split = seeds ? items.filter(item => isSeasonAllowed(item.seasons)).length : items.length;
+  const header = seeds ? 30 : 0;
+  const firstRows = Math.ceil(split / cols);
+  const rows = Math.max(1, firstRows + Math.ceil((items.length-split)/cols));
   const gridW = cols * cellW + (cols - 1) * gapX;
-  const gridH = rows * cellH + Math.max(0, rows - 1) * gapY;
+  const gridH = rows * cellH + Math.max(0, rows - 1) * gapY
+    + header * (Number(split>0)+Number(items.length>split));
   const contentH = Math.max(viewportH, gridH + 16);
-  const topPadding = 8;
+  const topPadding = seeds ? 2 : 8;
   const content = new Node("MarketplaceContent");
   content.addComponent(UITransform).setContentSize(viewportW, contentH);
   viewport.addChild(content);
@@ -630,6 +641,23 @@ export function drawMarketplaceGrid(
   (scrollView as any).elastic = false;
   scrollView.content = content;
 
+  if (seeds) {
+    const heading=(inSeason:boolean,top:number)=>{
+      const y=contentH/2-topPadding-top-header/2+2;
+      const label=ui.makeLabel(inSeason?"当季种子":"非当季种子",14,
+        new Color(91,47,21),true,0,y,98,24);
+      label.name=inSeason?"InSeason":"OffSeason";
+      content.addChild(label);
+      for(const side of [-1,1]){
+        const rule=new Node("SeedSectionLine");
+        rule.setPosition(side*92,y);
+        fillRoundRect(rule,87,1.5,.75,new Color(207,165,98));
+        content.addChild(rule);
+      }
+    };
+    if(split) heading(true,0);
+    if(split<items.length) heading(false,firstRows*(cellH+gapY)+(split?header:0));
+  }
   const mounted = new Map<number, Node>();
   function renderItem(index: number, existing?: Node) {
     const item = items[index];
@@ -639,8 +667,11 @@ export function drawMarketplaceGrid(
     const marketplaceName = shop ? shop.name : item.isCrop
       ? ui.itemName(item.id).replace(/(?:种子|种薯)$/u, "")
       : ui.itemName(item.id);
-    const col = index % cols;
-    const row = Math.floor(index / cols);
+    const second = index >= split;
+    const local = second ? index - split : index;
+    const col = local % cols;
+    const row = (second ? firstRows : 0) + Math.floor(local / cols);
+    const above = header * (second && split ? 2 : 1);
     const card = existing ?? new Node(`MarketplaceItem_${item.id}`);
     if (existing) {
       for (const child of [...card.children]) { child.removeFromParent(); child.destroy(); }
@@ -651,7 +682,7 @@ export function drawMarketplaceGrid(
     }
     card.setPosition(
       -gridW / 2 + cellW / 2 + col * (cellW + gapX),
-      contentH / 2 - topPadding - cellH / 2 - row * (cellH + gapY),
+      contentH / 2 - topPadding - above - cellH / 2 - row * (cellH + gapY),
     );
     fillRoundRect(
       card,
@@ -713,7 +744,8 @@ export function drawMarketplaceGrid(
         blueprint && !unlocked ? `Lv.${item.unlockLevel} 开放` : shop ? (!shop.price ? "免费" : `${price}金 · 含地块`) :
         item.id === "greenhouseCard" ? `${price}钻` : `${price}金`,
         10,
-        new Color(113, 65, 26),
+        blueprint && !unlocked ? new Color(113, 65, 26) :
+          !price || item.id === "greenhouseCard" ? quantityColor() : goldPriceColor(),
         true,
         0,
         -22,
@@ -726,7 +758,8 @@ export function drawMarketplaceGrid(
     buy.setPosition(0, -49);
     const visual = new Node("MarketplaceBuyImage");
     const skin = !unlocked ? "neutral" : owned ? "confirm" : "rose";
-    const caption = !unlocked ? "未解锁" : owned ? "已拥有" : "购买";
+    const end=owned ? CraftSystem.getInstance().workshopSite?.(shop.index)?.end : undefined;
+    const caption = !unlocked ? "未解锁" : end===-1 ? "待放置" : end>Date.now() ? "建造中" : owned ? "已拥有" : "购买";
     setTextButtonVisual(ui, visual, skin, caption, 66, 34, 15);
     buy.addChild(visual);
     if (!owned || !unlocked) bindCatalogPressFeedback(buy, visual);
@@ -752,7 +785,7 @@ export function drawMarketplaceGrid(
     }
     level = gm.playerLevel;
   });
-  const ensureRows = marketplaceWindow(items.length,cellH+gapY,viewportH,cols,renderItem);
+  const ensureRows = marketplaceWindow(items.length,cellH+gapY,viewportH,cols,renderItem,split,header);
   const clampOffset = (value:number) => Math.max(0,Math.min(contentH-viewportH,value || 0));
   ensureRows(clampOffset(ui.shopScrollOffset));
   const onScroll = () => ensureRows(clampOffset(scrollView.getScrollOffset().y));
@@ -769,7 +802,7 @@ export function drawMarketplaceGrid(
     "shopScrollOffset",
     "Marketplace",
     150,
-    -58,
+    viewportY,
     false,
   );
 }
@@ -844,8 +877,8 @@ export function renderShopPanelScrollable(ui: any) {
     const priceLabel = ui.makeLabel(
       `${price} 金`,
       10,
-      new Color(194, 132, 20),
-      false,
+      goldPriceColor(),
+      true,
       -52,
       -9,
       90,
@@ -1017,7 +1050,7 @@ export function buySeed(ui: any, crop: ItemDef, startWorld?: Vec3) {
   if (crop.id === "fourSeasonGreenhouse") {
     const inventory = InventorySystem.getInstance();
     const price = getSeedBuyPrice(ui, crop);
-    if (!gm.spendGold(price)) {
+    if (!gm.spendGold(price,"采购",crop.id,1)) {
       showGoldExchangeDialog(ui);
       return;
     }
@@ -1034,13 +1067,13 @@ export function buySeed(ui: any, crop: ItemDef, startWorld?: Vec3) {
     return;
   }
   const price = ui.getSeedBuyPrice(crop);
-  if (!gm.spendGold(price)) {
+  if (!gm.spendGold(price,crop.isCrop && crop.cropId ? "购种" : "采购",crop.cropId || crop.id,1)) {
     showGoldExchangeDialog(ui);
     return;
   }
   const added = InventorySystem.getInstance().addItem(crop.id, 1);
   if (!added && crop.id === "chickenCoop") {
-    gm.addGold(price);
+    gm.addGold(price,"采购");
     ui.toast("鸡舍未放入背包，金币已退回");
     return;
   }
@@ -1108,10 +1141,11 @@ export function useInventoryTool(ui: any, slotIndex: number) {
     );
     return;
   }
-  ui.showDialog(`使用${item.name}`, item.description, [
-    { text: "取消", cb: () => {} },
+  if (!item.useFromBag) return;
+  ui.showDialog(item.name, { itemId: item.id, held: slot.count, summary: [], detail: item.description }, [
+    { text: "取消", skin: "neutral", cb: () => {} },
     {
-      text: "使用",
+      text: "使用", skin: "confirm",
       cb: () => {
         const result = GameManager.getInstance().useTool(item.id);
         ui.toast(result || "当前无法使用");
@@ -1136,7 +1170,7 @@ export function useSpecialItem(ui: any, slotIndex: number) {
   const use = actions[item.id];
   if (!use) return;
   let closed = false;
-  ui.showDialog(item.name + " ×" + slot.count, item.description, [
+  ui.showDialog(item.name, { itemId: item.id, held: slot.count, summary: [], detail: item.description }, [
     { text: "取消", skin: "neutral", cb: () => { closed = true; } },
     {
       text: item.bagAction, skin: "confirm",

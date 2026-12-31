@@ -29,6 +29,7 @@ export const PLAYER_TITLES: PlayerTitleDefinition[] = [
     { id: 'achievement_pasture_50', fullName: '金牌牧场主', shortName: '牧场主', category: 'achievement', condition: '完成成就「牧场管家」', achievementId: 'pasture_50', bonusText: '牛奶、鸡蛋、蜂蜜 +6%', pastureBonus: .06 },
     { id: 'rare_appraiser', fullName: '奇珍鉴赏家', shortName: '鉴赏家', category: 'achievement', condition: '完成成就「奇珍满册」', achievementId: 'rare_album', bonusText: '牧产+8%、出售+8%', pastureBonus: .08, goldBonus: .08 },
     { id: 'harvest_expert', fullName: '百谷宗师', shortName: '宗师', category: 'achievement', condition: '完成成就「千次丰收」', achievementId: 'crop_master', bonusText: '作物+10%、出售+5%', yieldBonus: .10, goldBonus: .05 },
+    { id: 'four_season_chef', fullName: '四季主厨', shortName: '主厨', category: 'achievement', condition: '完成成就「四季餐桌」', achievementId: 'season_chef', bonusText: '出售+8%', goldBonus: .08 },
     { id: 'season_compliant', fullName: '守时耕农', shortName: '守时耕农', category: 'achievement', condition: '完成一季全部时令种植且未进行跨季种植', seasonCompliant: true, bonusText: '作物+12%', yieldBonus: .12 },
 ];
 

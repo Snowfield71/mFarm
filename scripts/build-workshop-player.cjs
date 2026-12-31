@@ -7,10 +7,33 @@ const panels = 'ui/mainui/panels/';
 const craft = source(panels+'MainUICraftPanel');
 const compile = src => ts.transpile(src.replace(/export function /g,'function '),{target:ts.ScriptTarget.ES2020});
 const spec = new Function(compile(craft.slice(craft.indexOf('const WORKSHOP_MOTION ='),craft.indexOf('function bindWorkshopAnimation'))) + ';return workshopMotionSpec;')();
-const config = source('config/RecipeConfig').split('export const WORKSHOPS = [')[1].split('].map')[0];
-const png = file => 'data:image/png;base64,'+fs.readFileSync(path.join(root,'Server/assets/textures/ui/farm/workshops',file+'.png')).toString('base64');
-const clips = Array.from(config.matchAll(/name: "([^"]+)"/g), ([,name],i) => ({
-  ...spec(i),name,pastry:i===3?png('../../../items/Foods/item_cookie'):undefined,room:png('room_'+i),sheet:png(i?'motion_'+i:'mill_motion')
+function config(file) {
+  const out = {};
+  new Function("exports",ts.transpile(source("config/"+file),{target:7,module:1}))(out);
+  return out;
+}
+const {WORKSHOPS}=config("RecipeConfig"),{ITEM_DB}=config("ItemConfig");
+const items=path.join(root,"ArtSource/scene-icons/items");
+const folders=fs.readdirSync(items);
+function art(id) {
+  for(const dir of folders) {
+    for(const file of [dir+"/item_"+id,dir+"/"+id+"/item_"+id]){
+      if(fs.existsSync(path.join(items,file+".png")))return 'data:image/png;base64,'+fs.readFileSync(path.join(items,file+".png")).toString('base64');
+    }
+  }
+  throw Error("Missing ingredient "+id);
+}
+const png = file => 'data:image/png;base64,'+fs.readFileSync(path.join(root,'Server/assets/textures/ui/farm/workshops',file.startsWith('room_')?'rooms':'animations',file+'.png')).toString('base64');
+const packed = Object.fromEntries(Array.from(source('utils/ImageCache').matchAll(/^  (\w+): (\[\[.*\]\]),$/gm),m=>[m[1],JSON.parse(m[2])]));
+const clips = WORKSHOPS.map(({name,recipes},i) => ({
+  recipes:recipes.map(({product,materials,craftTime})=>({
+    material:materials[0].itemId,product:product.itemId,count:product.count,name:ITEM_DB[product.itemId].name,duration:craftTime,
+    garnish:i===4&&materials[1]?art(materials[1].itemId):undefined,
+    ingredient:[4,5].includes(i)?art(materials[0].itemId):undefined,food:[3,4,5].includes(i)?art(product.itemId):undefined
+  })),
+  parts:png('process_parts'),egg:i===4?art('friedEgg'):undefined,
+  
+  ...spec(i),packed,name,pastry:i===3?art('cookie'):undefined,room:png('room_'+i),sheet:png(i?'motion_'+i:'mill_motion')
 }));
 if(clips.length!==7) throw Error('Check workshop config');
 const player = compile(source(panels+'WorkshopPlayer'));

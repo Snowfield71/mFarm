@@ -1,3 +1,4 @@
+import { quantityColor } from "../shared/QuantityColor";
 /** Extracted from MainUIPanels.ts; preserves the original UI behavior. */
 import {
   Button,
@@ -33,7 +34,6 @@ import { isSeasonAllowed } from "../../../config/SeasonConfig";
 import {
   bindTaskStylePressFeedback,
   drawCatalogStyleProgress,
-  drawTaskStyleCloseGlyph,
   fillRoundRect,
   strokeRoundRect,
 } from "../../utils/UIDraw";
@@ -167,7 +167,7 @@ export function showCatalogDiscoveries(ui: any) {
       card.addComponent(UITransform).setContentSize(w,h);
       card.setPosition(single || (batch.length===3 && i===2) ? 0 : i%2 ? 64 : -64,
         !twoRows ? 0 : i<2 ? 80 : -80);
-      ui.applyUiIcon("catalogUnlockCard",card);
+      ui.applyUiIcon("catalogPaperCard",card);
       const icon = ui.createItemIcon(id,Math.round(w*.68),true);
       icon.setPosition(0,h*.15);
       card.addChild(icon);
@@ -197,7 +197,7 @@ export function showCatalogDiscoveries(ui: any) {
       const sx = (k%2?1:-1)*(batch.length===3 && k>=2 ? 68 : edgeX);
       stars.setPosition(sx,(k<2?1:-1)*edgeY);
       group.addChild(stars);
-      ui.applyUiIcon("catalogStars"+k,stars);
+      ui.applyUiIcon("rewardStars"+k,stars);
       const light = stars.addComponent(UIOpacity);
       light.opacity = 0;
       const period = .63 + k*.08;
@@ -237,6 +237,139 @@ export function showCatalogDiscoveries(ui: any) {
   present();
 }
 
+// Only the clipped content moves. Keep a sliding window of the current page and its neighbours.
+export function bindPageSwipe(parent:Node, page:number, pages:number, change:(page:number)=>void,
+    centerY:number, height:number, width:number, render:(layer:Node,index:number)=>void, scheduler?:{scheduleOnce:(fn:()=>void,delay:number)=>void}) {
+  const viewport=new Node("SwipeViewport");
+  const bounds=viewport.addComponent(UITransform);
+  bounds.setContentSize(width,height);
+  viewport.setPosition(0,centerY);
+  viewport.addComponent(Mask);
+  parent.addChild(viewport);
+  const track=new Node("SwipeTrack");
+  viewport.addChild(track);
+  const mounted=new Map<number,Node>();
+  // A mask clips pixels but still submits the offscreen cards to the renderer.
+  // Keep the cached subtree enabled for icon loading, but skip drawing it at rest.
+  const visibility=new Map<number,UIOpacity>();
+  function showPages(other:number) {
+    for(const [id,opacity] of visibility){
+      const value=id===page || id===other ? 255 : 0;
+      if(opacity.opacity!==value)opacity.opacity=value;
+    }
+  }
+  function mount(index:number) {
+    if(index<0 || index>=pages || mounted.has(index))return;
+    const layer=new Node(index===page?"CurrentPage":"AdjacentPage");
+    const opacity=layer.addComponent(UIOpacity);
+    opacity.opacity=index===page?255:0;
+    visibility.set(index,opacity);
+    layer.addComponent(UITransform).setContentSize(width,height);
+    layer.setPosition((index-page)*width,-centerY);
+    mounted.set(index,layer);
+    track.addChild(layer);
+    render(layer,index);
+  }
+  mount(page);
+  let settling=false, dragging=false;
+  function prepare() {
+    if(!scheduler || pages<=1)return;
+    const origin=page;
+    for(const dir of [1,-1]){
+      const next=origin+dir;
+      if(next<0 || next>=pages || mounted.has(next))continue;
+      scheduler.scheduleOnce(()=>{
+        if(viewport.isValid && viewport.activeInHierarchy && origin===page && !dragging && !settling)mount(next);
+      },dir===1 ? 0 : .04);
+    }
+  }
+  prepare();
+  const settle=(index:number)=>{
+    if(settling || index<0 || index>=pages || !viewport.activeInHierarchy)return;
+    settling=true;
+    mount(index);
+    if(index!==page)showPages(index);
+    const originPage=page;
+    const x=(page-index)*width;
+    const seconds=.12+.16*Math.min(1,Math.abs(x-track.position.x)/width);
+    tween(track).bindNodeState(true)
+      .to(seconds,{position:new Vec3(x,0,0)},{easing:"cubicOut"})
+      .call(()=>{
+        settling=false;
+        if(!viewport.activeInHierarchy)return;
+        if(index!==page){
+          // Rebase before the next frame. The incoming page stays at the same screen position.
+          page=index;
+          track.setPosition(0,0);
+          for(const [id,layer] of mounted){
+            if(Math.abs(id-page)>1){
+              mounted.delete(id);
+              visibility.delete(id);
+              layer.removeFromParent();
+              layer.destroy();
+              continue;
+            }
+            layer.name=id===page?"CurrentPage":"AdjacentPage";
+            layer.setPosition((id-page)*width,-centerY);
+          }
+        }
+        showPages(page);
+        if(index!==originPage)change(page);
+        prepare();
+      }).start();
+  };
+  if(pages>1){
+    const area=new Node("PageDragArea");
+    area.addComponent(UITransform).setContentSize(width,height);
+    viewport.addChild(area);
+    area.setSiblingIndex(0);
+    area.on(Node.EventType.TOUCH_START,()=>{});
+    let start:Vec2|undefined, last=0, time=0, velocity=0;
+    viewport.on(Node.EventType.TOUCH_START,(e:any)=>{
+      if(settling){e.propagationStopped=true;return}
+      start=e.getUILocation();
+      dragging=false;
+      last=velocity=0;
+      time=Date.now();
+    },viewport,true);
+    viewport.on(Node.EventType.TOUCH_MOVE,(e:any)=>{
+      if(!start || settling)return;
+      const point=e.getUILocation();
+      const dx=(point.x-start.x)/viewport.worldScale.x, dy=(point.y-start.y)/viewport.worldScale.y;
+      if(!dragging && (Math.abs(dx)<7 || Math.abs(dx)<Math.abs(dy)*1.25))return;
+      dragging=true;
+      const now=Date.now();
+      velocity=(dx-last)/Math.max(1,now-time);
+      last=dx;time=now;
+      const next=page-Math.sign(dx);
+      const edge=next<0 || next>=pages;
+      if(!edge)mount(next);
+      showPages(next);
+      const distance=edge ? dx/(3+Math.abs(dx)/28) : Math.max(-width,Math.min(width,dx));
+      track.setPosition(distance,0);
+    },viewport,true);
+    // Cocos may cancel the original card when the release is outside its hit box.
+    // Settle from the last visible position in both cases, even after a long hold.
+    function release(e:any,cancelled:boolean) {
+      start=undefined;
+      if(!dragging && !settling)return;
+      if(!cancelled) e.propagationStopped=e.propagationImmediateStopped=true;
+      if(!dragging)return;
+      dragging=false;
+      if(!cancelled && e.target!==area)e.target?.emit?.(Node.EventType.TOUCH_CANCEL,e);
+      const distance=track.position.x;
+      const flick=!cancelled && Date.now()-time<120 && velocity*distance>0 &&
+        Math.abs(velocity)>.4 && Math.abs(distance)>20;
+      const target=page-Math.sign(distance);
+      const advance=target>=0 && target<pages && (flick || Math.abs(distance)>=width*.2);
+      settle(advance?target:page);
+    }
+    viewport.on(Node.EventType.TOUCH_CANCEL,(e:any)=>release(e,true),viewport,true);
+    viewport.on(Node.EventType.TOUCH_END,(e:any)=>release(e,false),viewport,true);
+  }
+  return settle;
+}
+
 export function renderQuestPanel(ui: any, _enterDirection = 0) {
   const panel = ui.panels.quest!;
   const body = ui.clearPanelBody(panel);
@@ -266,19 +399,19 @@ export function renderQuestPanel(ui: any, _enterDirection = 0) {
   drawCatalogBackground(ui, body, ui.catalogPage, previousCatalogPage);
   drawRibbonTitle(ui, body, "物品图鉴");
 
-  const pageItems = items.slice(
-    ui.catalogPage * pageSize,
-    ui.catalogPage * pageSize + pageSize,
-  );
-  pageItems.forEach((item, index) => {
-    const col = index % 3;
-    const row = Math.floor(index / 3);
-    const card = createCatalogCard(ui, gm, item);
-    card.setPosition(CATALOG_CARD_COLUMN_X[col], CATALOG_CARD_ROW_Y[row]);
-    body.addChild(card);
-  });
+  const turn = bindPageSwipe(body,ui.catalogPage,pageCount,next=>{
+    ui.catalogPage=ui.catalogRenderedPage=next;
+    updateArrows(next);
+    updateProgress(next);
+  },-32,416,342,(layer,page)=>{
+    items.slice(page*pageSize,(page+1)*pageSize).forEach((item,index)=>{
+      const card=createCatalogCard(ui,gm,item);
+      card.setPosition(CATALOG_CARD_COLUMN_X[index%3],CATALOG_CARD_ROW_Y[Math.floor(index/3)]);
+      layer.addChild(card);
+    });
+  },ui);
 
-  drawCatalogProgress(
+  const updateProgress=drawCatalogProgress(
     ui,
     body,
     progress.unlocked,
@@ -289,7 +422,7 @@ export function renderQuestPanel(ui: any, _enterDirection = 0) {
   );
   ui.catalogRenderedPage = ui.catalogPage;
   createCatalogCloseHitArea(ui, panel, body);
-  createCatalogPageTurnHitArea(ui, body, ui.catalogPage, pageCount);
+  const updateArrows=createCatalogPageTurnHitArea(ui, body, ui.catalogPage, pageCount, turn);
   const reveal = panel.getChildByName("CatalogReveal");
   if (reveal) {
     body.active = false;
@@ -311,16 +444,7 @@ export function drawCatalogBackground(
   previousPageIndex: number,
 ) {
   drawPanelImageBackground(ui, body, "catalogBg", "CatalogImageBackground");
-  if (pageIndex <= 0) return;
-  const arrow = drawCatalogPrevArrow(body);
-  if (previousPageIndex !== 0) return;
-  arrow.active = false;
-  ui.scheduleOnce(() => {
-    if (!body.isValid || !arrow.isValid) return;
-    arrow.active = true;
-    arrow.setScale(new Vec3(0.72, 0.72, 1));
-    tween(arrow).to(0.12, { scale: Vec3.ONE }, { easing: "backOut" }).start();
-  }, 0.25);
+  drawCatalogPrevArrow(body).active = pageIndex > 0;
 }
 
 
@@ -464,7 +588,7 @@ const CATALOG_ACTION_Y = -51;
 const catalogLevels = new WeakMap<Node, () => void>();
 export function refreshCatalogLevel(ui: any) {
   const body: Node | undefined = ui.panels.quest?.getChildByName("Body");
-  body?.children.forEach(card => catalogLevels.get(card)?.());
+  (body?.getChildByName?.("SwipeViewport")?.getChildByName("SwipeTrack")?.getChildByName("CurrentPage") || body)?.children.forEach(card => catalogLevels.get(card)?.());
 }
 
 const updateHint = new WeakMap<Node, () => void>();
@@ -473,7 +597,7 @@ export function refreshCatalogHints(ui: any) {
   const panel = ui.panels.quest;
   if (!panel?.active) return;
   const body: Node | undefined = panel.getChildByName("Body");
-  body?.children.forEach(card => updateHint.get(card)?.());
+  (body?.getChildByName?.("SwipeViewport")?.getChildByName("SwipeTrack")?.getChildByName("CurrentPage") || body)?.children.forEach(card => updateHint.get(card)?.());
 }
 
 // Decoration only: the full card remains the touch target.
@@ -528,6 +652,10 @@ export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node
   const levelUnlocked = discovered || displayUnlockLevel <= gm.playerLevel;
   const card = new Node(`CatalogCard_${item.id}`);
   card.addComponent(UITransform).setContentSize(100, 132);
+  const paper = new Node("CardPaper");
+  paper.addComponent(UITransform).setContentSize(100, 132);
+  card.addChild(paper);
+  ui.applyUiIcon("catalogPaperCard",paper);
 
   const icon = ui.createItemIcon(item.id, item.id === "pasta" ? 64 : 70, true);
   const iconOffsetX =
@@ -603,14 +731,22 @@ export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node
       if (info) {
         const title = item.name + " Lv." + info.level;
         if (!info.placed || info.level >= 5) {
-          ui.showDialog(title, "同类建筑共享增产 " + info.bonus + "%\n" +
-            (info.level >= 5 ? "已满级" : "先到牧场放置该建筑"), [close]);
+          ui.showDialog(title, {
+            itemId: item.id, catalogSubtitle: "同类建筑共享等级",
+            summary: [{text:"增产 +" + info.bonus + "%",color:quantityColor()},
+              {text:info.level >= 5 ? "已满级" : "未放置",color:new Color(159,78,16)}],
+            detail: (info.level >= 5 ? "已达到最高等级" : "先到牧场放置该建筑"),
+          }, [close]);
           return;
         }
         const material = ui.itemName(info.material);
         const owned = InventorySystem.getInstance().getItemCount(info.material);
-        ui.showDialog(title, "同类增产 " + info.bonus + "% → " + (info.bonus + 5) +
-          "%\n" + info.cost + " 金币 · " + material + " " + owned + "/" + info.amount, [
+        ui.showDialog(title, {
+          itemId: item.id, catalogSubtitle: "同类建筑共享增产加成",
+          summary: [{text:"当前 +" + info.bonus + "%",color:quantityColor()},
+            {text:"升级 +" + (info.bonus+5) + "%",color:new Color(159,78,16)}],
+          detail: "升级费用 " + info.cost + " 金币\n" + material + " " + owned + "/" + info.amount,
+        }, [
           { text: "取消", buttonY: CATALOG_ACTION_Y, skin: "neutral", cb: () => {} },
           { text: "升级", buttonY: CATALOG_ACTION_Y, skin: "confirm", cb: () => {
             if (!gm.upgradeFacility(item.id, info.level)) {
@@ -625,12 +761,19 @@ export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node
         const rec = gm.cropRecord(item.id);
         const market = () => {
           const offers = gm.marketOffers();
-          const text = Object.keys(offers).map(id => ui.itemName(id) + " +" + offers[id] + "%");
-          ui.showDialog("今日行情 · 直卖", text.slice(0, 2).join("　") + "\n" + (text[2] || "") + "　零点更新", [close]);
+          ui.showDialog("今日直卖行情", {
+            market: Object.keys(offers).map(id => ({ id, bonus: offers[id] })),
+            summary: [], detail: "每日零点更新",
+          }, [{...close, buttonY: -88}]);
         };
-        ui.showDialog(item.name + " · " + rec.title,
-          "收获 " + rec.count + (rec.next ? "/" + rec.next : " · 满级") + "　最高 " + rec.best +
-          "\n当季和熟练度提高优质率", [close,
+        ui.showDialog(item.name, {
+          itemId: item.id, catalogSubtitle: rec.title + "　最高品质 " + rec.best,
+          summary: [
+            { text: "收获 " + rec.count + " 次", color: quantityColor() },
+            { text: rec.next ? "目标 " + rec.next + " 次" : "已满级", color: new Color(167, 78, 12) },
+          ],
+          detail: (rec.next ? "再收获 " + (rec.next-rec.count) + " 次可提升熟练度" : "熟练度已满") + "\n当季种植可提升优质率",
+        }, [close,
           { text: "今日行情", buttonY: CATALOG_ACTION_Y, skin: "confirm", cb: market },
         ]);
       } else {
@@ -647,10 +790,13 @@ export function createCatalogCard(ui: any, gm: GameManager, item: ItemDef): Node
             ]);
         };
         const action = { text: "兑换印记", buttonY: CATALOG_ACTION_Y, skin: "confirm", cb: collect };
-        ui.showDialog(item.name + " · 掉落 " + gm.dropCount(item.id) + " 次",
-          "农田每180秒基础概率 " + rate + "\n背包可" + item.bagAction + " · " +
-          (seal.owned ? seal.name + "已收藏" : "印记 " + gm.sealCount + "/3"),
-          seal.owned ? [close] : [close, action]);
+        ui.showDialog(item.name, {
+          itemId:item.id, catalogSubtitle: seal.name,
+          summary:[{text:"掉落 " + gm.dropCount(item.id) + " 次",color:quantityColor()},
+            {text:"概率 " + rate,color:new Color(159,78,16)}],
+          detail: "农田每180秒判定一次，背包可" + item.bagAction + "\n" +
+            (seal.owned ? seal.name + "已收藏" : "印记 " + gm.sealCount + "/3"),
+        }, seal.owned ? [close] : [close, action]);
       }
     });
   }
@@ -701,7 +847,7 @@ export function drawCatalogProgress(
       : CATALOG_PROGRESS_X;
     track.setPosition(initialX, CATALOG_PREV_ARROW_Y);
     track.setScale(new Vec3(initialW / trackW, 1, 1));
-    tween(track)
+    tween(track).bindNodeState(true)
       .to(
         0.24,
         {
@@ -727,20 +873,39 @@ export function drawCatalogProgress(
       24,
     ),
   );
+  return (next:number)=>{
+    if((pageIndex===0)===(next===0))return;
+    pageIndex=next;
+    const x=next===0?CATALOG_HOME_PROGRESS_X:CATALOG_PROGRESS_X;
+    const width=next===0?CATALOG_HOME_PROGRESS_WIDTH:CATALOG_PROGRESS_WIDTH;
+    Tween.stopAllByTarget(track);
+    tween(track).bindNodeState(true).to(.2,{
+      position:new Vec3(x,CATALOG_PREV_ARROW_Y,0),scale:new Vec3(width/trackW,1,1)
+    },{easing:"quadOut"}).start();
+  };
 }
 
 
-export function createCatalogCloseHitArea(ui: any, panel: Node, body: Node) {
-  const close = new Node("CatalogCloseHitArea");
+export function createPanelClose(ui: any, body: Node, name: string) {
+  const close = new Node(name);
   close.addComponent(UITransform).setContentSize(54, 54);
-  close.setPosition(148, 212);
-  drawTaskStyleCloseGlyph(close.addComponent(Graphics));
-  bindCatalogPressFeedback(close);
+  // Keep the hit area centred on the cross, clear of both corner leaves.
+  close.setPosition(160, 246);
+  const glyph = new Node("PanelCloseCross");
+  glyph.addComponent(UITransform).setContentSize(26, 26);
+  close.addChild(glyph);
+  ui.applyUiIcon("roomCloseCross", glyph);
+  bindTaskStylePressFeedback(close, glyph, 0.78);
+  body.addChild(close);
+  return close;
+}
+
+export function createCatalogCloseHitArea(ui: any, panel: Node, body: Node) {
+  const close = createPanelClose(ui, body, "CatalogCloseHitArea");
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
     ui.closePanelWithAnimation(panel);
   });
-  body.addChild(close);
 }
 
 
@@ -749,47 +914,33 @@ export function createCatalogPageTurnHitArea(
   body: Node,
   pageIndex: number,
   pageCount: number,
+  turn: (next:number)=>void,
 ) {
-  if (pageIndex > 0) {
-    const prev = new Node("CatalogPrevPageHitArea");
-    prev.addComponent(UITransform).setContentSize(74, 64);
-    prev.setPosition(CATALOG_PREV_ARROW_X, CATALOG_PREV_ARROW_Y);
-    const arrow = body.getChildByName("CatalogPrevPageArrow") || prev;
-    bindCatalogPressFeedback(prev, arrow);
-    prev
-      .addComponent(Button)
-      .node.on(Node.EventType.TOUCH_END, (event: any) => {
-        event?.stopPropagation?.();
-        ui.catalogPage = Math.max(0, pageIndex - 1);
-        ui.renderQuestPanel();
-      });
-    body.addChild(prev);
-  }
-
-  if (pageCount > 1 && pageIndex < pageCount - 1) {
-    const next = new Node("CatalogNextPageHitArea");
-    next.addComponent(UITransform).setContentSize(74, 64);
-    next.setPosition(168, -228);
-    next
-      .addComponent(Button)
-      .node.on(Node.EventType.TOUCH_END, (event: any) => {
-        event?.stopPropagation?.();
-        if (pageIndex >= pageCount - 1) return;
-        ui.catalogPage = Math.min(pageCount - 1, pageIndex + 1);
-        ui.renderQuestPanel();
-      });
-    body.addChild(next);
-  } else if (pageCount > 1) {
-    const nextBlocker = new Node("CatalogNextPageBlocker");
-    nextBlocker.addComponent(UITransform).setContentSize(74, 64);
-    nextBlocker.setPosition(168, -228);
-    nextBlocker
-      .addComponent(Button)
-      .node.on(Node.EventType.TOUCH_END, (event: any) => {
-        event?.stopPropagation?.();
-      });
-    body.addChild(nextBlocker);
-  }
+  const arrow=body.getChildByName("CatalogPrevPageArrow")!;
+  const prev=new Node("CatalogPrevPageHitArea");
+  prev.addComponent(UITransform).setContentSize(74,64);
+  prev.setPosition(CATALOG_PREV_ARROW_X,CATALOG_PREV_ARROW_Y);
+  bindCatalogPressFeedback(prev,arrow);
+  body.addChild(prev);
+  prev.addComponent(Button).node.on(Node.EventType.TOUCH_END,(event:any)=>{
+    event?.stopPropagation?.();
+    if(pageIndex>0)turn(pageIndex-1);
+  });
+  const next=new Node("CatalogNextPageHitArea");
+  next.addComponent(UITransform).setContentSize(74,64);
+  next.setPosition(168,-228);
+  body.addChild(next);
+  next.addComponent(Button).node.on(Node.EventType.TOUCH_END,(event:any)=>{
+    event?.stopPropagation?.();
+    if(pageIndex+1<pageCount)turn(pageIndex+1);
+  });
+  const update=(index:number)=>{
+    pageIndex=index;
+    arrow.active=prev.active=index>0;
+    next.active=pageCount>1;
+  };
+  update(pageIndex);
+  return update;
 }
 
 
@@ -837,10 +988,9 @@ export function bindCategoryTabPressFeedback(
   hitArea: Node,
   icon: Node,
   label: Node,
-  selected: boolean,
+  selected: boolean | (() => boolean),
 ) {
-  const targetScale = selected ? 1.08 : 1;
-  const pressScale = targetScale * 0.9;
+  const targetScale = () => (typeof selected === "function" ? selected() : selected) ? 1.08 : 1;
   const animateScale = (scale: number, duration: number, easing: any) => {
     for (const visual of [icon, label]) {
       if (!visual.isValid) continue;
@@ -851,9 +1001,9 @@ export function bindCategoryTabPressFeedback(
     }
   };
   hitArea.on(Node.EventType.TOUCH_START, () => {
-    animateScale(pressScale, 0.06, "quadOut");
+    animateScale(targetScale() * 0.9, 0.06, "quadOut");
   });
-  const restore = () => animateScale(targetScale, 0.14, "backOut");
+  const restore = () => animateScale(targetScale(), 0.14, "backOut");
   hitArea.on(Node.EventType.TOUCH_END, restore);
   hitArea.on(Node.EventType.TOUCH_CANCEL, restore);
 }

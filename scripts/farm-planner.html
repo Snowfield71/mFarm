@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>萌田农场 · 经营设计预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#ede5ce;color:#59351f;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}#app{width:min(100%,510px);margin:14px auto;padding:17px;background:#fff6dd;border:2px solid #936342;border-radius:26px;box-shadow:0 6px 0 #cfb28b}header,section,.row,nav,.flex{display:flex;align-items:center;gap:8px}header,.row,.flex{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:23px}h2{font-size:18px}small,.muted{font-size:12px;color:#815e41}button,select{cursor:pointer;color:inherit;border:1px solid #b07a43;border-radius:12px;background:#ffe9b1;font:inherit;font-weight:650;padding:8px 11px}button:disabled{opacity:.58;cursor:default}button.on,button.go{background:#35694d;border-color:#214c36;color:white}button.go{width:100%;padding:12px;font-size:16px}nav{margin:16px 0}nav button{flex:1;padding:9px 0;font-size:14px}article{background:#fffdf3;border:1px solid #dbba87;border-radius:17px;padding:14px;margin:12px 0}section{align-items:stretch;margin:13px 0}section>div{flex:1;text-align:center;border-radius:12px;background:#f8eccf;padding:8px 2px}img{height:45px;width:45px;object-fit:contain;vertical-align:middle}section img{display:block;margin:0 auto 4px}.row{padding:10px 0;border-bottom:1px dashed #e5d5b7}.row:last-child{border:0}.row b{flex:1}.row small{display:block;font-weight:400}.ok,strong{color:#22613d}.ok{background:#dff0ce}summary{cursor:pointer;font-weight:bold}.reward{font-weight:700;color:#925207;background:#ffe5a2;padding:5px 10px;border-radius:15px}footer{padding-top:12px;text-align:center;font-size:12px;color:#79593f}.center{text-align:center}.thin{font-size:13px}select{max-width:100%}.nums{font-variant-numeric:tabular-nums}summary+div{margin-top:8px}@media(max-width:510px){#app{margin:0 auto;border:none;border-radius:0;min-height:100vh;padding:13px}article{padding:11px}}
+</style>
+<div id="app"></div>
+<script>
+const {goods,menus,facilities}=/*DATA*/null;
+const root=document.getElementById("app"),stock={},ledger=[];
+let tab=0,selected=0,levels=[],done=new Set(),note="";
+const cols=["套餐订单","牧场设施","经营账本"];
+const basket=()=>Object.entries(menus[selected][2]).filter(([id])=>id!=="reward");
+const icon=id=>'<img alt="'+goods[id].name+'" src="'+goods[id].icon+'">';
+function summary(){
+ const sum=sign=>ledger.reduce((t,l)=>t+Math.max(0,sign*l.cash),0);
+ return {income:sum(1),expenses:sum(-1),orders:done.size,cash:1800+sum(1)-sum(-1)};
+}
+function reset(){
+ for(const id in stock)delete stock[id];
+ Object.assign(stock,{corn:2,wheat:2,flour:1,water:2,tomato:2});
+ ledger.length=0;levels=facilities.map(()=>1);done.clear();selected=tab=0;note="";render();
+}
+function choose(i){selected=i;note="";render()}
+function selectTab(i){tab=i;note="";render()}
+function plan(){
+ if(done.has(selected))return [];
+ const bag={...stock},actions=[];
+ function need(id,num){
+  const g=goods[id],r=g.recipe;
+  const gap=num-(bag[id]||0);
+  if(gap>0){
+   const n=r?Math.ceil(gap/r.product.count):gap;
+   if(r)for(const m of r.materials)need(m.itemId,m.count*n);
+   const quantity=r?n*r.product.count:n;
+   const cost=(r?r.cost:g.seed)*n;
+   const from=r?r.shop:g.seed?"农场":({milk:"牛棚",egg:"鸡舍",water:"井",honey:"蜂窝"}[id]||"牧场");
+   actions.push({id,quantity,n,cost,from,verb:r?"制作":g.seed?"买种并种植":"收取"});
+   bag[id]=(bag[id]||0)+quantity;
+  }
+  bag[id]-=num;
+ }
+ for(const [id,n] of basket())need(id,n);
+ return actions;
+}
+function step(){
+ const a=plan()[0];if(!a)return;
+ if(a.cost>summary().cash){note="演示金币不足，可重置后再试";render();return}
+ const g=goods[a.id];
+ for(const m of g.recipe?.materials||[])stock[m.itemId]-=m.count*a.n;
+ stock[a.id]=(stock[a.id]||0)+a.quantity;
+ ledger.push({cash:-a.cost,name:a.from+"　"+g.name+" ×"+a.quantity,crop:g.seed?a.id:"",n:a.n,type:g.seed?"种子采购":g.recipe?"加工费":"牧场收取"});
+ note=g.name+" ×"+a.quantity+" 已入包";render();
+}
+function deliver(){
+ if(done.has(selected)||plan().length)return;
+ for(const [id,n] of basket())stock[id]-=n;
+ done.add(selected);const [,name,{reward}]=menus[selected];
+ ledger.push({name,cash:reward,type:"套餐交付"});note="已送达，收到 "+reward+" 金币";render();
+}
+function upgrade(i){
+ const lv=levels[i],f=facilities[i],cost=100*2**(lv-1);
+   if(lv>=5||(stock[f.material]||0)<2*lv||summary().cash<cost)return;
+ stock[f.material]-=2*lv;levels[i]++;
+ ledger.push({name:f.name+"升至 Lv."+levels[i],cash:-cost,type:"设施升级"});note=f.name+"已升级，同类建筑共享";render();
+}
+function menu(){
+ const [season,title,data]=menus[selected],list=plan(),end=done.has(selected);
+ return '<div class="flex"><select aria-label="选择套餐" onchange="choose(+this.value)">'+menus.map(([s,t],i)=>'<option value="'+i+'" '+(i===selected?"selected":"")+'>'+s+"　"+t+(done.has(i)?" ✓":"")+"</option>").join("")+'</select><span class="reward">+'+data.reward+' 金币</span></div>'+
+ '<article><h2>'+title+'</h2><small>备齐后一起交付，途中可以改做其他套餐。</small><section>'+basket().map(([id,n])=>'<div class="'+(end||stock[id]>=n?'ok':'')+'">'+icon(id)+goods[id].name+'<br><b>'+(end?'已交付':Math.min(stock[id]||0,n)+' / '+n)+'</b></div>').join("")+'</section>'+
+ (list.length?'<div class="muted">下一步　'+list[0].from+'</div>':'')+'<button class="go" '+(end?'disabled':'')+' onclick="'+(list.length?'step':'deliver')+'()">'+(end?'已交付':list.length?list[0].verb+goods[list[0].id].name+' ×'+list[0].quantity:'交付套餐')+'</button></article>'+
+ (list.length?'<article><div class="flex"><h2>备餐清单</h2><small>预计支出 '+list.reduce((a,t)=>a+t.cost,0)+' 金币</small></div>'+list.map((a,i)=>'<div class="row">'+icon(a.id)+'<b>'+goods[a.id].name+' ×'+a.quantity+'<small>'+a.from+'　'+a.verb+'</small></b><span class="thin">'+(a.cost?a.cost+' 金币':'可收取')+'</span></div>').join("")+'</article>':'');
+}
+function ranch(){
+ return '<article><h2>同类建筑共享等级</h2><small>沿用图鉴等级，移动和重新放置保留增产进度。</small>'+facilities.map((f,i)=>{
+ const l=levels[i],id=f.material,c=100*2**(l-1),n=2*l;
+ return '<div class="row">'+icon(id)+'<b>'+f.name+' Lv.'+l+'<small>增产 '+(l-1)*5+'%'+(l<5?' → '+l*5+'%<br>'+goods[id].name+' '+(stock[id]||0)+'/'+n+'，'+c+' 金币':'')+'</small></b><button onclick="upgrade('+i+')" '+(l===5||!(stock[id]>=n)||c>summary().cash?'disabled':'')+'>'+(l===5?'满级':'升级')+'</button></div>'
+ }).join("")+'</article><p class="muted">演示默认六种设施均已放置。图标代表升级所需材料。</p>';
+}
+function book(){
+ const q=summary(),plants=ledger.filter(l=>l.crop),ids=[...new Set(plants.map(l=>l.crop))];
+ return '<article><h2>本次经营</h2><section>'+[['收入',q.income],['支出',q.expenses],['净现金流',q.income-q.expenses]].map(([k,v])=>'<div><small>'+k+'</small><br><strong>'+v+'</strong></div>').join("")+'</section><p>交付套餐 '+q.orders+' 份　购种 '+plants.length+' 笔</p></article>'+
+ '<article><h2>种植与购种</h2>'+(ids.map(id=>{const rows=plants.filter(l=>l.crop===id),n=rows.reduce((v,l)=>v+l.n,0);return '<div class="row">'+icon(id)+'<b>'+goods[id].name+'<small>种植 '+n+' 株　购种 '+rows.length+' 笔 / '+n+' 粒</small></b>'+rows.reduce((v,l)=>v-l.cash,0)+' 金币</div>'}).join("")||'<p class="muted">完成一次买种种植后，可查看分项记录。</p>')+'</article>'+
+ '<article><h2>收支明细</h2>'+[...ledger].reverse().map(l=>'<div class="row"><b>'+l.name+'<small>'+l.type+'</small></b><span>'+(l.cash>0?'+':'')+l.cash+'</span></div>').join("")+'<div class="row">期初金币<b></b>1800</div></article>';
+}
+function render(){root.innerHTML='<header><div><small>萌田农场　玩法预览</small><h1>'+cols[tab]+'</h1></div><span class="reward nums">'+summary().cash+' 金币</span></header><nav>'+cols.map((c,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="selectTab('+i+')">'+c+'</button>').join("")+'</nav>'+(note?'<p role="status" class="center">'+note+'</p>':'')+[menu,ranch,book][tab]()+'<footer>模拟库存与金币，跳过等待和季节限制。<br>演示按需买种，每粒演示收获一份，不读写游戏存档。<br><br><button onclick="reset()">重置演示</button></footer>'}
+reset();
+</script></html>

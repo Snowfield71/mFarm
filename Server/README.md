@@ -1,6 +1,10 @@
 # 萌田农场 - 后端服务
 
+[项目文档](../docs/README.md) ｜ [客户端预览](../Web/README.md) ｜ [资源管线](../docs/engineering/runtime-assets.md)
+
 ## 快速启动
+
+以下命令在 `Server` 目录执行。已有 `.env` 时直接编辑，跳过复制步骤。
 
 ```bash
 # 1. 配置环境变量
@@ -38,20 +42,20 @@ cargo run
 | GET | `/api/daily/check` | 查询每日状态 |
 | GET | `/api/health` | 健康检查 |
 
-分享和排行榜以微信登录取得稳定玩家身份为前置。广告接口目前仅保留服务端能力，项目计划在正式上线且达到平台要求的 500 用户门槛后再接入客户端广告流程。
+分享和排行榜以微信登录取得稳定玩家身份为前置。广告接口保留服务端能力，客户端上线前另行验收。
 
 ## 静态资源目录
 
 - `assets/textures/items/`：运行时物品、建筑图集和作物分页图集。
-- `assets/textures/ui/`、`assets/textures/avatar/`：运行时界面和头像资源。
+- `assets/textures/ui/`：运行时界面和头像资源。
 - `../ArtSource/`：仅供美术编辑和图集制作，不由 `/assets` 发布。
 - `tools/`：资源生成和审计；提交前运行 `python Server/tools/audit_static_assets.py --strict`（仓库根目录）。
 
 ## 图片访问
 
 ```
-http://localhost:3000/assets/textures/items/Vegetables/wheat/item_wheat.png
-http://localhost:3000/assets/textures/items/Fruits/strawberry/item_strawberry.png
-http://localhost:3000/assets/textures/items/Foods/item_bread.png
-http://localhost:3000/assets/textures/items/Processed/item_flour.png
+http://localhost:3000/assets/textures/items/Atlases/harvest/harvest_starter_sheet.png
+http://localhost:3000/assets/textures/items/Atlases/seeds/seeds_starter_sheet.png
+http://localhost:3000/assets/textures/items/Atlases/production/bakery_sheet.png
+http://localhost:3000/assets/textures/items/Atlases/production/mill_sheet.png
 ```

@@ -7,6 +7,7 @@
 
 type RuntimeServerConfig = typeof globalThis & {
   __MOEFARM_SERVER_URL__?: string;
+  __MOEFARM_ASSET_URL__?: string;
 };
 
 function resolveServerBaseUrl(): string {
@@ -23,18 +24,20 @@ function resolveServerBaseUrl(): string {
   return "http://127.0.0.1:3000";
 }
 
+const baseUrl = resolveServerBaseUrl();
 export const ServerConfig = {
+  assetBaseUrl: (globalThis as RuntimeServerConfig).__MOEFARM_ASSET_URL__?.trim().replace(/\/+$/, "") || baseUrl,
   /** 后端基础地址 */
-  baseUrl: resolveServerBaseUrl(),
+  baseUrl,
 
   /** 图片的基础路径 */
   get imageBaseUrl(): string {
-    return `${this.baseUrl}/assets/textures/items`;
+    return `${this.assetBaseUrl}/assets/textures/items`;
   },
 
   /** UI 图片的基础路径 */
   get uiImageBaseUrl(): string {
-    return `${this.baseUrl}/assets/textures/ui`;
+    return `${this.assetBaseUrl}/assets/textures/ui`;
   },
 
   /** 构建物品图片 URL */

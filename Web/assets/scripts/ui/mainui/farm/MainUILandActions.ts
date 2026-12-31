@@ -1,3 +1,4 @@
+import { quantityColor } from "../shared/QuantityColor";
 /** Extracted from MainUILand.ts; preserves the original gameplay behavior. */
 import {
   Button,
@@ -722,7 +723,12 @@ export function openBuildingBubble(ui: any, slotId: number) {
       new Color(168, 111, 57, 170),
       1.3,
     );
-    const icon = ui.createItemIcon(building.id, 39);
+    const blueprint=building.category===ItemCategory.BUILDING && ui.applyUiIcon;
+    const icon = blueprint ? new Node("Blueprint") : ui.createItemIcon(building.id,39);
+    if(blueprint){
+      icon.addComponent(UITransform).setContentSize(39,39);
+      ui.applyUiIcon("blueprint_"+building.id,icon);
+    }
     icon.setPosition(0, 7);
     cell.addChild(icon);
     cell.addChild(
@@ -741,7 +747,7 @@ export function openBuildingBubble(ui: any, slotId: number) {
       ui.makeLabel(
         `x${inventory.getItemCount(building.id)}`,
         8,
-        new Color(114, 67, 35),
+        quantityColor(),
         false,
         17,
         18,
@@ -758,7 +764,7 @@ export function openBuildingBubble(ui: any, slotId: number) {
       if (ui.activePastureSlotId !== slotId || ui.dialogRoot?.active) return;
       const placed = gm.placeGuideCoop(slotId,"bag");
       closeBuildingBubble(ui);
-      ui.toast(placed ? "首只小鸡免费入住一天，进去收蛋吧！" : "请重新选择石板和鸡舍");
+      ui.toast(placed ? "鸡舍建造中，完工后小鸡入住" : "请重新选择石板和鸡舍");
     });
     content.addChild(cell);
   });
@@ -811,13 +817,15 @@ export function placeBuilding(ui: any, slotId: number, buildingId: string) {
     ui.toast("建筑数量不足");
     return;
   }
-  if (!LandSystem.getInstance().occupyBuildingSlot(slotId, buildingId)) {
+  const land=LandSystem.getInstance();
+  const building=item.category===ItemCategory.BUILDING;
+  if (!(building ? land.beginConstruction(slotId,buildingId) : land.occupyBuildingSlot(slotId,buildingId))) {
     ui.toast("这块地无法放置建筑");
     return;
   }
   inventory.removeItem(buildingId, 1);
   closeBuildingBubble(ui);
-  ui.toast(`${item.name}放置完成`);
+  ui.toast(item.name+(building?"开始建造":"放置完成"));
 }
 
 

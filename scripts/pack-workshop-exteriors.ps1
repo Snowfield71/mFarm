@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
-$src=(Resolve-Path ArtSource/ui/workshops).Path
+$src=(Resolve-Path ArtSource/ui/workshops/buildings).Path
 $dst=(Resolve-Path Server/assets/textures/ui/farm/workshops).Path
 $out=(Resolve-Path artifacts).Path
 Add-Type -ReferencedAssemblies @([Drawing.Bitmap].Assembly.Location,[Drawing.Rectangle].Assembly.Location,[Drawing.Graphics].Assembly.Location,[Drawing.Imaging.ImageAttributes].Assembly.Location,'System.Drawing.dll','System.Runtime.dll','System.Private.Windows.Core.dll','System.Private.Windows.GdiPlus.dll') -TypeDefinition @'
@@ -16,7 +16,7 @@ public class ShopPack {
  }
 }
 '@
-$sheet=[Drawing.Bitmap]::new("$dst/buildings.png")
+$sheet=[Drawing.Bitmap]::new("$dst/buildings/buildings.png")
 $atlas=$sheet.Clone()
 $g=[Drawing.Graphics]::FromImage($atlas)
 

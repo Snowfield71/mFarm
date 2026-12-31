@@ -4,6 +4,131 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 
 public class WorkshopAtlas {
+ // Generate independent stamps. All movement lives in workshopPieces.
+ public static int Pieces(string source,string folder,int shop){
+  int index=0;
+  void save(Bitmap b){
+   using(b)b.Save(folder+"/"+(index++).ToString("D2")+".png",ImageFormat.Png);
+  }
+  using(var grid=new Bitmap(source+"/grids/motion_"+shop+".png")){
+   int width=new[]{0,404,176,496,292,248,296}[shop],height=new[]{0,320,248,440,480,412,440}[shop];
+   Bitmap take(int n,int x,int y,int w,int h){
+    return grid.Clone(new Rectangle(n*width%grid.Width+x,n*width/grid.Width*height+y,w,h),PixelFormat.Format32bppArgb);
+   }
+   if(shop==1||shop==4||shop==5){
+    // Bottom-register the two burning poses; keep the flames inside the arch.
+    int w=shop==1?171:shop==4?110:98,h=shop==1?90:shop==4?65:46;
+    using(var wood=new Bitmap(source+"/animations/common/firewood-poses.png")){
+     Rectangle[] rows={new Rectangle(295,42,660,267),new Rectangle(295,344,660,268),
+      new Rectangle(302,618,644,306),new Rectangle(303,928,644,302)};
+     for(int i=0;i<4;i++){
+      var stamp=new Bitmap(w,h);
+      using(var g=Graphics.FromImage(stamp)){
+       g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+       g.PixelOffsetMode=PixelOffsetMode.Half;
+       int drawHeight=i<2?(int)Math.Round(h*.86):h;
+       paint(g,wood,rows[i],new Rectangle(0,h-drawHeight,w,drawHeight));
+      }
+      save(stamp);
+     }
+    }
+   }
+   if(shop==1){
+    save(take(8,12,28,218,129));
+    using(var light=take(8,48,97,146,63)){
+     foreach(int frame in new[]{14,29}){
+      var loaf=take(frame,48,97,146,63);
+      for(int y=0;y<63;y++)for(int x=0;x<146;x++){
+       var c=loaf.GetPixel(x,y);
+       // Recover the crust and anti-aliased outline, excluding the oven glow.
+       var bg=light.GetPixel(x,y);
+       double alpha=c.A/255.0;
+       double back=bg.A/255.0*(frame==14?1:1.185);
+       double coverage=Math.Clamp((alpha-back)/(1-back),0,1);
+       int ch(int v,int b)=>(int)Math.Clamp(Math.Round((v*alpha-b*back*(1-coverage))/Math.Max(.001,coverage)),0,255);
+       loaf.SetPixel(x,y,coverage<.08?Color.FromArgb(0):Color.FromArgb((int)Math.Round(coverage*255),ch(c.R,bg.R),ch(c.G,bg.G),ch(c.B,bg.B)));
+      }
+      save(loaf);
+     }
+    }
+    var peel=take(14,92,165,244,124);
+    for(int y=0;y<124;y++)for(int x=0;x<244;x++)
+     if(y>52 && x<105+(y-52)*1.4)peel.SetPixel(x,y,Color.FromArgb(0));
+    save(peel);
+   }
+   if(shop==2){
+    save(take(0,16,220,144,22)); // milk surface
+    save(take(0,19,7,138,212)); // complete plunger
+    save(take(0,16,229,144,13)); // front lip
+   }
+   if(shop==4)save(take(7,33,76,226,112));
+   // Render only the part itself, at the original antialiasing scale.
+   void render(Rectangle box,Action<Graphics> fn){
+    using(var big=new Bitmap(box.Width*3,box.Height*3)){
+     using(var g=Graphics.FromImage(big)){
+      g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+      g.PixelOffsetMode=PixelOffsetMode.Half;g.ScaleTransform(3,3);g.TranslateTransform(-box.X,-box.Y);
+      fn(g);
+     }
+     var piece=new Bitmap(box.Width,box.Height);
+     using(var g=Graphics.FromImage(piece)){
+      g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.Half;
+      g.DrawImage(big,0,0,box.Width,box.Height);
+     }
+     save(piece);
+    }
+   }
+   if(shop==3){
+    using(var closed=new Bitmap(source+"/animations/dessert/dessert-oven.png"))
+    using(var opened=new Bitmap(source+"/animations/dessert/oven-open.png"))
+    using(var tools=new Bitmap(source+"/animations/dessert/dough-peel.png")){
+     render(new Rectangle(0,10,248,141),g=>dessert(g,closed,opened,tools,0,1,1));
+     render(new Rectangle(32,23,168,88),g=>dessert(g,closed,opened,tools,0,1,2));
+     render(new Rectangle(33,103,164,44),g=>dessert(g,closed,opened,tools,20,1,2));
+     render(new Rectangle(38,44,155,63),g=>dessert(g,closed,opened,tools,32,1,3));
+     render(new Rectangle(0,0,191,20),g=>paint(g,tools,new Rectangle(95,536,1580,264),new Rectangle(0,0,191,20)));
+     render(new Rectangle(0,0,48,35),g=>paint(g,tools,new Rectangle(615,125,550,287),new Rectangle(0,0,48,35)));
+     foreach(int frame in new[]{0,2,4,6,64})save(take(frame,108,280,209,118));
+    }
+   }
+   if(shop==6){
+    // The moving spindle slides through the stationary sleeve.
+    render(new Rectangle(120,40,52,151),g=>shaft(g,46,0,true));
+    render(new Rectangle(112,116,68,68),pressBearing);
+    for(int j=0;j<4;j++){
+     float phase=j/8f;
+     render(new Rectangle(5,0,282,96),g=>{g.TranslateTransform(0,-24*phase);crank(g,phase,true);});
+    }
+    using(var master=new Bitmap(source+"/animations/drinks/press-parts.png"))
+     render(new Rectangle(80,184,132,91),g=>paint(g,master,new Rectangle(554,646,413,293),new Rectangle(80,184,132,91)));
+    using(var plate=new Bitmap(source+"/grids/press_base.png"))
+    using(var mask=new Bitmap(source+"/grids/press_mask.png")){
+     void wet(int n,int x,int y,int w,int h){
+      var r=new Rectangle(n%4*296+x,n/4*440+y,w,h);
+      save(plate.Clone(r,PixelFormat.Format32bppArgb));save(mask.Clone(r,PixelFormat.Format32bppArgb));
+     }
+     // The old frame also contains the raised wooden head. Restore the
+     // unobstructed fruit surface so the moving head never exposes a cutout.
+     using(var room=new Bitmap(source+"/../../../Server/assets/textures/ui/farm/workshops/rooms/room_6.png")){
+      for(int y=253;y<=285;y++)for(int x=58;x<=236;x++){
+       var c=room.GetPixel(x+188,y+434);
+       plate.SetPixel(x,y,Color.FromArgb(0));
+       mask.SetPixel(x,y,Color.FromArgb(0));
+       if(c.R>185 && c.G>75 && c.B<125)
+        splitInk(plate,mask,x,y,Color.FromArgb(c.B,c.B,c.B),(c.R-c.B)/255.0);
+      }
+     }
+     wet(0,56,253,182,34);
+     foreach(int n in new[]{4,6,8,11,16,19,21})wet(n,44,310,211,77);
+     wet(15,139,384,24,16);
+     save(take(0,129,400,44,40));
+     wet(24,135,413,32,21);
+    }
+   }
+   return index;
+  }
+ }
+
  static readonly Rectangle[] wood = {
   new Rectangle(48,175,558,312),new Rectangle(683,175,558,312),
   new Rectangle(47,743,558,312),new Rectangle(685,743,558,312)
@@ -18,20 +143,35 @@ public class WorkshopAtlas {
   }
  }
  static void oven(Graphics g,Bitmap master,Bitmap logs,int frame){
-  int n=frame==32?0:frame;
+  int n=frame==40?0:frame;
   firebox(g,logs,new Rectangle(40,219,169,86),n);
-  peel(g,master,n);
+  // Keep the released dough and its shadow, without the departing peel.
+  // The fire below continues on its independent eight-frame cycle.
+  if(n>=16 && n<24){
+   paint(g,master,new Rectangle(1212,960,404,159),new Rectangle(0,0,404,159));
+  }else peel(g,master,n>=24?n-8:n);
  }
  static void kitchen(Graphics g,Bitmap master,Bitmap logs,int frame){
+  // Keep the last 11 rows transparent so the coals cannot bleed into the next lid.
+  bool simmer=frame>=16&&frame<32;
   int pose=frame<32||frame==48?16:frame%16;
+  double t=(frame%16)*Math.PI/8;
+  var state=g.Save();
+  // Leave the mouth clear for the ingredient, then seat the lid before simmering.
+  if(frame<8)g.TranslateTransform(-25*(1-ease(frame/7f)),-75*(1-ease(frame/7f)));
+  if(simmer){
+   // Rock on the lower rim, lifting only the opposite edge.
+   float tilt=(float)Math.Sin(t);
+   g.TranslateTransform(146+2.6f*tilt,162-2.1f*Math.Abs(tilt));
+   g.RotateTransform(1.1f*tilt);
+   g.TranslateTransform(-146,-162);
+  }
   paint(g,master,new Rectangle(pose%4*292,pose/4*464,292,380),new Rectangle(0,0,292,380));
+  g.Restore(state);
   coalBed(g,logs,new Rectangle(93,407,108,62),frame==48?0:frame);
  }
  static void jam(Graphics g,Bitmap master,Bitmap coal,int frame){
-  if(frame!=24){
-   int pose=frame%16;
-   paint(g,master,new Rectangle(pose%4*248,pose/4*152,248,152),new Rectangle(0,0,248,152));
-  }
+  // The stirrer and jam are separate transparent sprites selected by the recipe.
   coalBed(g,coal,new Rectangle(64,366,94,42),frame==24?0:frame);
  }
  // Project the bakery end-grain art onto each recessed hearth.
@@ -59,17 +199,68 @@ public class WorkshopAtlas {
   }
  }
  // Match the warm stationary stone while retaining engraved grooves, hub and flour.
+ // A whole wheel per phase. The hopper and trough are fixed in room space.
  public static void Mill(string source,string output){
-  using(var sheet=new Bitmap(source+"/mill-master.png")){
-   for(int y=0;y<sheet.Height;y++)for(int x=0;x<sheet.Width;x++){
-    int dx=x%224-112,dy=y%224-112;
-    if(dx*dx+dy*dy<35*35)continue;
-    Color c=sheet.GetPixel(x,y);
-    if(c.A==0||c.B<155||c.B>217||c.R<241)continue;
-    double k=Math.Max(0,Math.Min(1,(c.G-218)/18.0));
-    sheet.SetPixel(x,y,Color.FromArgb(c.A,c.R-(int)Math.Round(5*k),c.G-(int)Math.Round(17*k),c.B-(int)Math.Round(25*k)));
+  using(var strip=new Bitmap(896,224))
+  using(var target=Graphics.FromImage(strip)){
+   target.InterpolationMode=InterpolationMode.HighQualityBicubic;
+   target.PixelOffsetMode=PixelOffsetMode.Half;
+   for(int n=0;n<4;n++)using(var cell=new Bitmap(896,896)){
+    using(var g=Graphics.FromImage(cell))
+    using(var face=new GraphicsPath()){
+     g.SmoothingMode=SmoothingMode.AntiAlias;
+     g.ScaleTransform(4,4);
+     face.AddBezier(78,32,18,57,6,134,61,180);
+     face.AddBezier(61,180,82,185,142,185,163,180);
+     face.AddBezier(163,180,218,134,206,57,146,32);
+     face.AddLine(146,32,137,53);face.AddLine(137,53,87,53);face.CloseFigure();
+     shade(g,face,true,0xffe8c2,0xfbe2bd,0xf9dfba,0xf4d3a9);
+     var fixedFrame=g.Save();
+     g.SetClip(face);
+     g.TranslateTransform(112,112);
+     g.RotateTransform(n*15);
+     // Repeat the stone grain with each sixth of a turn for a seamless loop.
+     for(int arm=0;arm<6;arm++){
+      for(int j=0;j<13;j++){
+       double a=(j*17%53)*Math.PI/180;
+       float r=37+(j*23)%49,sz=.65f+j%4*.36f;
+       oval(g,r*(float)Math.Cos(a),r*(float)Math.Sin(a),sz,sz*.87f,j%3==0?0xffedca:0xeecda4);
+      }
+      using(var groove=new GraphicsPath()){
+       groove.AddBezier(30,0,48,0,62,-16,92,-11);
+       stroke(g,groove,3.6f,0xffefcf);
+       stroke(g,groove,1.6f,0xdca978);
+      }
+      g.RotateTransform(60);
+     }
+     g.Restore(fixedFrame);
+     // Bronze socket, bevel, four rounded wooden vanes and a brass pin.
+     oval(g,112,114,33,33,0xd5a271);
+     oval(g,112,112,32,32,0x6c3016);
+     oval(g,112,111,29.5f,29.5f,0xd8873a);
+     oval(g,112,113,28,28,0x98451d);
+     g.TranslateTransform(112,112);
+     var axle=g.Save();
+     g.RotateTransform(n*22.5f+12);
+     for(int k=0;k<4;k++){
+      using(var vane=new GraphicsPath()){
+       vane.AddBezier(-6,-4,-12,-15,-14,-25,0,-26);
+       vane.AddBezier(0,-26,14,-25,12,-15,6,-4);
+       vane.CloseFigure();
+       shade(g,vane,true,0xffda70,0xffb22d,0xcd661e);
+       stroke(g,vane,2.2f,0x713216);
+       oval(g,-3,-20,2.5f,2,0xffedaa);
+      }
+      g.RotateTransform(90);
+     }
+     g.Restore(axle);
+     oval(g,0,0,10.5f,10.5f,0x6d3014);
+     oval(g,0,0,8,8,0xffbb36);
+     oval(g,-2,-3,3,2.5f,0xffedab);
+    }
+    target.DrawImage(cell,new Rectangle(n*224,0,224,224),0,0,896,896,GraphicsUnit.Pixel);
    }
-   sheet.Save(output+"/mill_motion.png",ImageFormat.Png);
+   strip.Save(output+"/mill_motion.png",ImageFormat.Png);
   }
  }
  static void firebox(Graphics g,Bitmap logs,Rectangle dst,int n){
@@ -233,8 +424,16 @@ public class WorkshopAtlas {
    p.Reset();p.AddBezier(l+4,top+6,l+10,top+11,h-11,top+11,h-4,top+6);stroke(g,p,2.3f,0xffedd8);
   }
  }
- static void shaft(Graphics g,float cy,float k){
-  oval(g,146,128,27,7,0xdcc1a6,4);
+ static void pressBearing(Graphics g){
+  // Leave the bore open above the front lip so the thread passes into the frame.
+  var state=g.Save();
+  g.ExcludeClip(new Rectangle(129,115,34,14));
+  oval(g,146,128,27,7,0xc6aa92,4);
+  oval(g,146,128,22,5,ink);
+  g.Restore(state);
+  sleeve(g,128,170,27);
+ }
+ static void shaft(Graphics g,float cy,float k,bool movingOnly=false){
   using(var p=new GraphicsPath()){
    p.AddRectangle(new RectangleF(131,cy,30,132));
    shade(g,p,false,0x543323,0xe5c5a7,0x98745b,0x4a2a1b);
@@ -248,7 +447,7 @@ public class WorkshopAtlas {
    }
   }
   sleeve(g,cy+119,cy+137,17);
-  sleeve(g,128,170,27);
+  if(!movingOnly)pressBearing(g);
  }
  static void arm(Graphics g,float x,float y,float dx,float dy,float radius){
   var st=g.Save();g.TranslateTransform(x,y);
@@ -270,12 +469,12 @@ public class WorkshopAtlas {
   oval(g,x-3,y-4,radius*.75f,radius*.66f,0xec8e14);
   oval(g,x-5,y-9,10,6,0xffb733);oval(g,x-7,y-11,5,2.6f,0xffeb96);
  }
- static void crank(Graphics g,float k){
+ static void crank(Graphics g,float k,bool handleOnly=false){
   float cy=46+24*k;
   double angle=k*2*Math.PI;
   float c=(float)Math.Cos(angle),s=(float)Math.Sin(angle);
   if(s<0){s=-s;c=-c;}
-  shaft(g,cy,k);
+  if(!handleOnly)shaft(g,cy,k);
   arm(g,146,cy,-108*c,-19*s,24-3*s);
   oval(g,146,cy-21,24,7,0xc9a48a,4);
   oval(g,146,cy-21,18,3,0xf6e0c8);
@@ -392,7 +591,7 @@ public class WorkshopAtlas {
   }
  }
  static void press(Graphics g,Bitmap master,Bitmap liquid,int frame){
-  int n=frame==32?0:frame;
+  int n=frame==40?0:frame;
   float k=ease(n/8f)-ease((n-13)/8f);
   crank(g,k);
   using(var opening=new GraphicsPath()){
@@ -408,31 +607,47 @@ public class WorkshopAtlas {
   cup(g,liquid,left,level,1-outT);
   if(inT>0)cup(g,liquid,131-(int)(62*(1-inT)),0,inT);
   if(n<10||n>23)return;
-  // Meniscus rolls over the front lip before the stream separates.
+  // Both banks turn over the lip at x=143 and 159. Carry the very same
+  // gold down to the cup; gravity narrows it below the spillway.
+  int end=431-(int)Math.Round(16*level);
+  float tip=n==10?393:n==11?404:end;
+  float r=n==10?2.4f:n==11?3.6f:n>=21?2:4.4f;
+  float sway=(float)Math.Sin((n-11)*.95)*1.1f;
   if(n<=21){
-   using(var lipFlow=new GraphicsPath()){
-    lipFlow.AddBezier(151,383,151,386,151,388,151,390);
-    stroke(g,lipFlow,n>=12&&n<=20?7:4,0xffb31a);
-    stroke(g,lipFlow,1.3f,0xffec87);
-   }
-  }
-  int end=432-(int)Math.Round(15*level);
-  // The outlet, far glass rim, falling stream and near glass rim overlap in depth order.
-  if(n<=11)
-    paint(g,liquid,new Rectangle(146,483,192,330),new Rectangle(147,n==10?386:395,9,n==10?12:15));
-  else if(n<=13)
-    paint(g,liquid,new Rectangle(597,442,129,397),new Rectangle(145,386,12,end-386));
-  else if(n<=20){
-    // Carry the thin core through the glass, behind the front lip.
-    using(var core=new GraphicsPath()){
-     core.AddBezier(151,386,154,398,148,404,151,end-2);
-     stroke(g,core,4.5f,0xffaa11);
+   using(var fall=new GraphicsPath()){
+    float neck=Math.Min(398,tip-2);
+    fall.AddBezier(143,382,143,388,151-r+sway,390,151-r+sway,neck);
+    float foot=n>=12?2.7f:r;
+    float hit=tip-(n>=12?4:0);
+    fall.AddBezier(151-r+sway,neck,151-r+sway,neck+1,151-foot,hit-2,151-foot,hit);
+    if(n>=12){
+     float a=6+2*(float)Math.Sin(n*1.4);
+     fall.AddBezier(151-foot,hit,144,hit-a,139,hit-a+1,144,hit-1);
+     fall.AddBezier(144,hit-1,146,tip+1,156,tip+1,158,hit-1);
+     fall.AddBezier(158,hit-1,163,hit-10+a/2,158,hit-12+a/2,151+foot,hit);
+    }else fall.AddBezier(151-r,tip,151-r,tip+3,151+r,tip+3,151+r,tip);
+    fall.AddBezier(151+foot,hit,151+foot,hit-2,151+r+sway,neck+1,151+r+sway,neck);
+    fall.AddBezier(151+r+sway,neck,151+r+sway,390,159,388,159,382);
+    fall.CloseFigure();
+    // Stroke the two banks and the splash, leaving the top open.
+    using(var banks=(GraphicsPath)fall.Clone()){
+     var types=banks.PathTypes;types[types.Length-1]&=0x7f;
+     using(var open=new GraphicsPath(banks.PathPoints,types))stroke(g,open,1.6f,0x9a4905);
     }
-    int width=19+(n%3)*2;
-    paint(g,liquid,new Rectangle(953,442,263,400),new Rectangle(151-width/2,384,width,end-383));
+    shade(g,fall,true,0xffba21,0xffb71c,0xffaf0b,0xffa505);
+    using(var highlight=new GraphicsPath()){
+     highlight.AddBezier(147,382,148,386,150-r*.55f+sway,389,151-r*.55f+sway,neck);
+     stroke(g,highlight,1.8f,0xffed86);
+     if(tip>408){
+      highlight.Reset();
+      highlight.AddBezier(151-r*.55f+sway,neck,149,403,149,tip-6,150,tip-3);
+      stroke(g,highlight,1.4f,0xffdc55);
+     }
+    }
+   }
   }else{
-    int top=386+4*(n-21);
-    paint(g,liquid,new Rectangle(1478,442,115,398),new Rectangle(146,top,10,end-top),1-(n-21)*.27f);
+   int top=388+10*(n-22);
+   paint(g,liquid,new Rectangle(1478,442,115,398),new Rectangle(146,top,10,end-top),1-(n-21)*.23f);
   }
   // The front half of the glass rim hides the middle of the falling stream.
   using(var lip=new GraphicsPath()){
@@ -463,7 +678,7 @@ public class WorkshopAtlas {
   int[] sx={left[id],120,655,right[id]},dx={39,120,655,718};
   int[] sy={0,222+crown[id]-16,350,948,id<=3?990:1007};
   int[] dy={0,222,350,948,1009};
-  using(var mill=new Bitmap(output+"/room_0.png"))
+  using(var mill=new Bitmap(output+"/rooms/room_0.png"))
   using(var frame=new Bitmap(752,1359,PixelFormat.Format32bppArgb)){
    using(var g=Graphics.FromImage(frame)){
     g.CompositingMode=CompositingMode.SourceCopy;
@@ -495,14 +710,14 @@ public class WorkshopAtlas {
      frame.SetPixel(x,y,Color.FromArgb((int)(a.R+t*(b.R-a.R)),(int)(a.G+t*(b.G-a.G)),(int)(a.B+t*(b.B-a.B))));
     }
    }
-   frame.Save(output+"/room_"+id+".png",ImageFormat.Png);
+   frame.Save(output+"/rooms/room_"+id+".png",ImageFormat.Png);
   }
  }
  public static void LayoutStatic(string source,string output,int id){
-  using(var b=new Bitmap(source+"/room_"+id+"-base.png")){
+  using(var b=new Bitmap(source+"/rooms/room_"+id+"-base.png")){
    // Use the intact rim from the original woodwork. Leave the centre
    // clear of the old handle so the churn can move independently.
-   if(id==2)using(var wood=new Bitmap(source+"/original-2.png")){
+   if(id==2)using(var wood=new Bitmap(source+"/rooms/original-2.png")){
     for(int x=267;x<=445;x++)for(int y=570;y<600;y++){
      float w=ease((Math.Abs(x-356)-38)/15f)*ease((600-y)/5f);
      if(w<=0)continue;
@@ -514,7 +729,7 @@ public class WorkshopAtlas {
   }
  }
  static void plate(string source,string output,int id,Bitmap original){
-  using(var b=new Bitmap(source+"/room_"+id+"-base.png")){
+  using(var b=new Bitmap(source+"/rooms/room_"+id+"-base.png")){
    if(id==6)repairFrame(b,original);
    using(var ctx=Graphics.FromImage(b)){
     ctx.SmoothingMode=SmoothingMode.AntiAlias;
@@ -552,12 +767,12 @@ public class WorkshopAtlas {
  // Replace only the connected plaster. The arch, window and machinery
  // are bounded by dark ink and keep their original antialiased silhouettes.
  public static void Walls(string source,string output){
-  using(var texture=new Bitmap(source+"/plaster.png"))
+  using(var texture=new Bitmap(source+"/rooms/plaster.png"))
   using(var wall=new Bitmap(texture,752,830)){
    for(int id=0;id<7;id++){
-    string path=output+"/room_"+id+".png";
+    string path=output+"/rooms/room_"+id+".png";
     using(var frame=new Bitmap(752,1359,PixelFormat.Format32bppArgb)){
-     using(var src=new Bitmap(id==0?source+"/room_0-base.png":path))
+     using(var src=new Bitmap(id==0?source+"/rooms/room_0-base.png":path))
      using(var g=Graphics.FromImage(frame)){
       g.CompositingMode=CompositingMode.SourceCopy;g.DrawImage(src,new Rectangle(0,0,752,1359),0,0,752,1359,GraphicsUnit.Pixel);
      }
@@ -591,22 +806,22 @@ public class WorkshopAtlas {
   }
  }
  // Local coordinates are relative to (162,330) on the dessert illustration.
- static void dessert(Graphics g,Bitmap closed,Bitmap opened,Bitmap tools,int n){
-  float door=n<16||n==64?0:n<32?Math.Min(ease((n-16)/4f),ease((31-n)/4f)):n<48?0:Math.Min(ease((n-48)/4f),ease((63-n)/4f));
+ static void dessert(Graphics g,Bitmap closed,Bitmap opened,Bitmap tools,int n,int pieces=1,int layer=0){
+  float door=n<16||n==64?0:n<32?Math.Min(ease((n-16)/4f),ease((31-n)/3f)):n<48?0:Math.Min(ease((n-48)/4f),ease((63-n)/4f));
   Rectangle box=new Rectangle(3,15,242,132);
+  // Use the same recessed cavity and shelf at every hinge angle.
+  if(layer==0||layer==1){
   paint(g,closed,new Rectangle(0,0,closed.Width,closed.Height),box);
-  if(door>0){
-   // The upper frame stays put. The glass pivots around the lower hinge.
-   var hinge=g.Save();
-   if(door<1)g.SetClip(new Rectangle(0,0,242,106),CombineMode.Intersect);
-   paint(g,opened,new Rectangle(0,0,opened.Width,opened.Height),box);
-   g.Restore(hinge);
+  var hinge=g.Save();
+  g.SetClip(new Rectangle(9,15,226,91),CombineMode.Intersect);
+  paint(g,opened,new Rectangle(0,0,opened.Width,opened.Height),box);
+  g.Restore(hinge);
   }
-  if(n>=32&&n<48){
+  if((layer==0||layer==3)&&n>=32&&n<48){
    using(var window=new GraphicsPath()){
     window.AddArc(43,49,28,28,180,90);window.AddArc(160,49,28,28,270,90);
     window.AddArc(160,80,28,20,0,90);window.AddArc(43,80,28,20,90,90);window.CloseFigure();
-    int light=155+(int)(20*Math.Sin(n*Math.PI/8));
+    int light=92+(int)(15*Math.Sin(n*Math.PI/8));
     using(var glow=new LinearGradientBrush(new Point(0,49),new Point(0,100),Color.FromArgb(light,135,40,3),Color.FromArgb(light,255,157,27)))g.FillPath(glow,window);
    }
    double t=(n-32)*Math.PI/4;
@@ -617,40 +832,104 @@ public class WorkshopAtlas {
     g.FillEllipse(glint,114+(int)(49*Math.Cos(angle)),92+(int)(5*Math.Sin(angle)),7,2);
    }
   }
-  float enter=ease((n-16)/9f),exit=ease((n-55)/8f);
-  if(n>=16&&n<=30||n>=50&&n<=63){
-   float withdraw=ease((n-25)/5f),reach=ease((55-n)/5f);
-   float x=n<32?118+94*(1-enter)+145*withdraw:118+130*reach+329*exit;
-   float y=n<32?94+270*(1-enter)+90*withdraw:94+79*reach+344*exit;
-   int w=191;
-   float opacity=n<32?1-withdraw:1-reach;
-   if(n>61)opacity*=ease((63-n)/2f);
-   paint(g,tools,new Rectangle(95,536,1580,264),new Rectangle((int)x-w*27/100,(int)y-10,w,23),opacity);
+  if(layer==1||layer==3)return;
+  // The open flap occupies x=35..195, y=105..145. Keep the paddle
+  // entirely to its right during the lift, then slide above the hinge.
+  float lift=ease((n-16)/4f);
+  float insert=ease((n-20)/4f);
+  float retract=ease((n-25)/3f);
+  float headX=212+74*ease((n-16)/2f)-168*insert;
+  float headY=357-279*lift+14*ease((n-23)/2f);
+  if(layer==0&&n>=16&&n<28){
+   int x=(int)Math.Round(headX+176*retract);
+   int y=(int)Math.Round(headY-5*retract);
+   if(x-52<195 && y+10>105 && y-10<145)
+     throw new InvalidOperationException("Peel intersects the oven door at frame "+n);
+   paint(g,tools,new Rectangle(95,536,1580,264),new Rectangle(x-52,y-10,191,20),1-retract);
   }
-  if(n>=16&&n<40){
+  if(layer==0&&n>=16&&n<40){
    float grow=ease((n-32)/7f);
-   int x=(int)(118+94*(1-enter)),y=(int)(94+270*(1-enter));
    int h=(int)(23+12*grow);
-   paint(g,tools,new Rectangle(615,125,550,287),new Rectangle(x-24,y-h,48,h));
+   int y=(int)Math.Round(headY-4+6*ease((n-25)/2f));
+   int width=pieces==1?48:39;
+   for(int j=0;j<pieces;j++){
+    int x=(int)Math.Round(headX+(j-(pieces-1)*.5)*46);
+    paint(g,tools,new Rectangle(615,125,550,287),new Rectangle(x-width/2,y-h,width,h));
+   }
   }
-  if(door>0&&door<1){
-   int flap=(int)(77*Math.Cos(door*Math.PI*.75));
-   if(flap>0){
-    // Only the frame and handle cover the pastry; the glass is transparent.
-    int top=106-flap;
-    paint(g,closed,new Rectangle(266,100,1120,114),new Rectangle(39,top,153,Math.Max(2,flap/4)));
-    using(var border=new Pen(Color.FromArgb(88,30,12),2))g.DrawRectangle(border,42,top+flap/5,145,flap*4/5);
-   }else paint(g,opened,new Rectangle(235,604,1170,270),new Rectangle(35,105,160,(int)(-flap*.71)));
+  // The pane rotates about its lower rail. Through it the walls and
+  // tray remain visible, even when the heater is off.
+  float hingeAngle=door*2.08f;
+  float height=62*(float)Math.Cos(hingeAngle);
+  if(height>1){
+   var pane=g.Save();
+   g.TranslateTransform(0,106-height);g.ScaleTransform(1,height/62);
+   using(var glass=new GraphicsPath()){
+    glass.AddArc(42,0,30,30,180,90);glass.AddArc(159,0,30,30,270,90);
+    glass.AddArc(159,32,30,30,0,90);glass.AddArc(42,32,30,30,90,90);glass.CloseFigure();
+    using(var tint=new LinearGradientBrush(new Rectangle(42,0,147,62),Color.FromArgb(70,158,188,208),Color.FromArgb(26,255,222,192),90f))g.FillPath(tint,glass);
+    clip(g,glass,()=>{
+     using(var gloss=new SolidBrush(Color.FromArgb(92,255,251,228))){
+      g.FillPolygon(gloss,new Point[]{new Point(72,3),new Point(86,3),new Point(54,49),new Point(40,49)});
+      g.FillPolygon(gloss,new Point[]{new Point(93,3),new Point(98,3),new Point(71,42),new Point(66,42)});
+     }
+     using(var line=new Pen(Color.FromArgb(106,255,221,185),1.6f))g.DrawLine(line,52,3,178,3);
+    });
+    stroke(g,glass,3.1f,0x4b1c0d);
+   }
+   using(var handle=new GraphicsPath()){
+    handle.AddArc(76,-15,15,15,90,180);handle.AddArc(150,-15,15,15,270,180);handle.CloseFigure();
+    clip(g,handle,()=>paint(g,closed,new Rectangle(582,109,601,74),new Rectangle(76,-15,89,15)));
+    stroke(g,handle,1.6f,0x4b1c0d);
+   }
+   g.Restore(pane);
+  }else if(height<0){
+   paint(g,opened,new Rectangle(235,604,1170,270),new Rectangle(35,105,160,(int)(-height*1.28f)));
+  }
+ }
+ // The splash follows the paddle at runtime. Keep the barrel clear.
+ static void dairy(Graphics g,Bitmap master,int frame){
+  int[] offset={0,2,8,16,26,36,44,49,51,49,44,36,26,16,8,2,22};
+  int x0=frame%4*176,y0=frame/4*248;
+  using(var cell=master.Clone(new Rectangle(x0,y0,176,248),PixelFormat.Format32bppArgb)){
+   if(frame!=16){
+    for(int y=150;y<223;y++)for(int x=19;x<156;x++){
+     int rel=y-offset[frame];
+     if(rel<194){
+      cell.SetPixel(x,y,master.GetPixel(x,744+rel+26));
+     }else if(rel<=217){
+      var c=master.GetPixel(x,rel);
+      // The lowest part of the wood is only exposed in the top pose.
+      int l=0,r=0;
+      if(x>=54&&x<=64&&rel<212){l=53;r=65;}
+      if(x>=114&&x<=126&&rel<203){l=113;r=127;}
+      if(x>=109&&x<=116&&rel>=214){l=108;r=117;}
+      if(l!=0){
+       // Follow the curvature of the carved highlight, sampling intact grain
+       // on either side of each baked-in drop rather than mirroring a block.
+       double w=(x-l)/(double)(r-l);
+       double slope=rel<204?-.0035:-.0028;
+       int u=rel+(int)Math.Round(slope*((l-88)*(l-88)-(x-88)*(x-88)));
+       int v=rel+(int)Math.Round(slope*((r-88)*(r-88)-(x-88)*(x-88)));
+       var left=master.GetPixel(l,u);var right=master.GetPixel(r,v);
+       c=Color.FromArgb((int)(left.A*(1-w)+right.A*w),(int)(left.R*(1-w)+right.R*w),
+          (int)(left.G*(1-w)+right.G*w),(int)(left.B*(1-w)+right.B*w));
+      }
+      if(y<220)cell.SetPixel(x,y,c);
+     }else if(y<221)cell.SetPixel(x,y,Color.Transparent);
+    }
+   }
+   paint(g,cell,new Rectangle(0,0,176,248),new Rectangle(0,0,176,248));
   }
  }
  public static void Pack(string source,string output,int id){
-  int w=id==1?404:id==3?496:id==4?292:id==5?248:296,h=id==1?320:id==3?440:id==4?464:id==5?412:440;
-  int count=id==3?64:id==4?48:id==5?24:id==2?16:32,cols=id==3||id==4?8:4;
-  using(var opened=id==3?new Bitmap(source+"/oven-open.png"):null)
-  using(var tools=id==3?new Bitmap(source+"/dough-peel.png"):null)
-  using(var master=id==3?null:new Bitmap(source+(id==6?"/press-parts.png":"/motion_"+id+"-master.png")))
-  using(var original=id==1||id==4||id==5?null:new Bitmap(source+"/original-"+id+".png"))
-  using(var art=id==3?new Bitmap(source+"/dessert-oven.png"):new Bitmap(source+(id==1||id==4||id==5?"/embers.png":"/liquid.png")))
+  int w=id==1?404:id==2?176:id==3?496:id==4?292:id==5?248:296,h=id==1?320:id==2?248:id==3?440:id==4?480:id==5?412:440;
+  int count=id==1?40:id==3?64:id==4?48:id==5?24:id==2?16:32,cols=id==3||id==4?8:4;
+  using(var opened=id==3?new Bitmap(source+"/animations/dessert/oven-open.png"):null)
+  using(var tools=id==3?new Bitmap(source+"/animations/dessert/dough-peel.png"):null)
+  using(var master=id==3?null:new Bitmap(source+(id==6?"/animations/drinks/press-parts.png":"/animations/masters/motion_"+id+"-master.png")))
+  using(var original=id==1||id==2||id==4||id==5?null:new Bitmap(source+"/rooms/original-"+id+".png"))
+  using(var art=id==2?null:id==3?new Bitmap(source+"/animations/dessert/dessert-oven.png"):new Bitmap(source+(id==1||id==4||id==5?"/animations/common/embers.png":"/animations/drinks/liquid.png")))
   using(var atlas=new Bitmap(w*cols,h*(count/cols+1),PixelFormat.Format32bppArgb)){
    if(id==3||id==6)plate(source,output,id,original);
    using(var target=Graphics.FromImage(atlas)){
@@ -668,7 +947,7 @@ public class WorkshopAtlas {
        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
        g.PixelOffsetMode=PixelOffsetMode.Half;
        g.ScaleTransform(3,3);
-       if(id==3){
+       if(id==2)dairy(g,master,n);else if(id==3){
         var saved=g.Save();
         g.TranslateTransform(108,312);
         whisk(g,original,Math.Min(n,16));
@@ -680,7 +959,163 @@ public class WorkshopAtlas {
      }
     }
    }
+   if(id==4){
+    // Scaled sprites can otherwise sample a neighbour's logs above the lid.
+    for(int n=0;n<=count;n++)for(int k=0;k<w;k++)for(int pad=0;pad<4;pad++){
+     int px=n%cols*w+k,py=n/cols*h;
+     if(atlas.GetPixel(px,py+pad).A!=0||atlas.GetPixel(px,py+h-1-pad).A!=0)
+      throw new InvalidOperationException("Kitchen frame "+n+" lost its transparent gutter");
+    }
+   }
    atlas.Save(output+"/motion_"+id+".png",ImageFormat.Png);
   }
+ }
+ // Pack copies of painted parts. The moving handle has no liquid or wall pixels.
+ // Source-over: a white mask tinted by Sprite.color adds pigment. The
+ // neutral plate retains the original highlights, opacity and occluding art.
+ static void splitInk(Bitmap plate,Bitmap mask,int x,int y,Color neutral,double pigment){
+  int a=neutral.A, m=Math.Min(a,(int)Math.Round(a*Math.Clamp(pigment,0,1)));
+  int channel(int v)=>m==a?0:Math.Min(255,(int)Math.Round((double)v*a/(a-m)));
+  int alpha=m==255?0:(int)Math.Round(255.0*(a-m)/(255-m));
+  plate.SetPixel(x,y,Color.FromArgb(alpha,channel(neutral.R),channel(neutral.G),channel(neutral.B)));
+  if(m>0)mask.SetPixel(x,y,Color.FromArgb(m,255,255,255));
+ }
+ public static void Press(string source,string output){
+  using(var room=new Bitmap(output+"/rooms/room_6.png"))
+  using(var plate=new Bitmap(source+"/grids/motion_6.png"))
+  using(var mask=new Bitmap(plate.Width,plate.Height)){
+   for(int n=0;n<32;n++){
+    int ox=n%4*296,oy=n/4*440;
+    for(int y=252;y<439;y++)for(int x=46;x<250;x++){
+     int u=ox+x,v=oy+y;
+     var c=plate.GetPixel(u,v);
+     if(y<290){
+      var s=room.GetPixel(x+188,y+434);
+      if(s.R>185 && s.G>75 && s.B<125 && x>=58 && x<=236 && y>=253 && y<=285 && c.A<255){
+       double a=c.A/255.0;
+       int mix(int top)=>(int)Math.Round(top*a+s.B*(1-a));
+       splitInk(plate,mask,u,v,Color.FromArgb(mix(c.R),mix(c.G),mix(c.B)),(s.R-s.B)*(1-a)/255);
+      }
+     }else if(y>=316 && c.A>0 && (y<401 || (c.R>c.B+55 && c.G>c.B+26))){
+      splitInk(plate,mask,u,v,Color.FromArgb(c.A,c.B,c.B,c.B),(c.R-c.B)/255.0);
+     }
+    }
+   }
+   foreach(var image in new[]{plate,mask}){
+    using(var draw=Graphics.FromImage(image)){
+     for(int j=0;j<3;j++){
+      int n=4+j*2,x=(j+1)*296;
+      draw.DrawImage(image,x,3520,new Rectangle(n%4*296,n/4*440,296,304),GraphicsUnit.Pixel);
+      draw.DrawImage(image,x,3824,new Rectangle(0,304,296,136),GraphicsUnit.Pixel);
+     }
+    }
+   }
+   plate.Save(source+"/grids/press_base.png",ImageFormat.Png);
+   mask.Save(source+"/grids/press_mask.png",ImageFormat.Png);
+  }
+ }
+ public static void Parts(string source,string output){
+  using(var parts=new Bitmap(source+"/animations/common/process-parts.png"))
+  using(var pan=new Bitmap(source+"/animations/kitchen/skillet.png"))
+  using(var toolsPair=new Bitmap(source+"/animations/jam/jam-tools.png"))
+  using(var kitchen=new Bitmap(output+"/rooms/room_4.png"))
+  using(var jam=new Bitmap(output+"/rooms/room_5.png"))
+  using(var sheet=new Bitmap(8*320,3*192))
+  using(var g=Graphics.FromImage(sheet)){
+   g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+   g.PixelOffsetMode=PixelOffsetMode.Half;
+   Action<int,Bitmap,Rectangle> put=(i,b,r)=>paint(g,b,r,new Rectangle(i%8*320+3,i/8*192+3,314,186));
+   Rectangle[] crops={new Rectangle(110,110,264,250),new Rectangle(547,123,232,220),new Rectangle(955,70,290,320),new Rectangle(1399,158,304,211),new Rectangle(59,623,327,118),new Rectangle(540,523,253,304),new Rectangle(953,484,304,351),new Rectangle(1367,565,355,230)};
+   put(8,pan,new Rectangle(228,294,1356,335));
+   using(var lid=new Bitmap(source+"/grids/motion_4.png"))
+    put(23,lid,new Rectangle(30,6*480+79,232,108));
+   // Match the existing plaster at every boundary. Only cover the pot and
+   // handles; fade out inside intact wall pixels, with no rectangular edge.
+   using(var texture=new Bitmap(source+"/rooms/plaster.png"))
+   using(var wall=new Bitmap(texture,752,830))
+   using(var clean=kitchen.Clone(new Rectangle(210,548,310,180),PixelFormat.Format32bppArgb)){
+    for(int y=548;y<728;y++)for(int x=210;x<520;x++){
+     float side=Math.Min(x-210,519-x);
+     float a=ease(Math.Min(side,y-548)/7f)*ease((727-y)/3f);
+     if(y>=657)a*=ease(Math.Min(x-243,485-x)/12f);
+     if(y>=692){
+      a*=ease(Math.Min(x-251,477-x)/7f);
+      var edge=kitchen.GetPixel(253,y);
+      clean.SetPixel(x-210,y-548,Color.FromArgb((int)(255*a),edge));
+     }else{
+      // Use the same world coordinates, light falloff and texture as Walls().
+      var t=wall.GetPixel(x,y);
+      double dark=23*Math.Pow((x-375)/322.0,2)+13*Math.Pow((y-535)/295.0,2);
+      clean.SetPixel(x-210,y-548,Color.FromArgb((int)(255*a),(int)(t.R-dark),(int)(t.G-dark),(int)(t.B-dark)));
+     }
+    }
+    put(9,clean,new Rectangle(0,0,310,180));
+   }
+   using(var texture=new Bitmap(source+"/rooms/plaster.png"))
+   using(var wall=new Bitmap(texture,752,830))
+   using(var clean=jam.Clone(new Rectangle(260,512,248,122),PixelFormat.Format32bppArgb))
+{
+    for(int y=512;y<634;y++)for(int x=260;x<508;x++){
+     // Only replace the old wooden handle. Leave the window and the rim intact.
+     float band=39-Math.Abs(x-(474-(y-535)*.78f));
+     float a=ease(band/9f)*ease((y-514)/2f)*ease((631-y)/4f);
+     var under=jam.GetPixel(744-x,y);
+     if(y<578){
+      var t=wall.GetPixel(x,y);
+      double dark=23*Math.Pow((x-375)/322.0,2)+13*Math.Pow((y-535)/295.0,2);
+      under=Color.FromArgb((int)(t.R-dark),(int)(t.G-dark),(int)(t.B-dark));
+     }
+     clean.SetPixel(x-260,y-512,Color.FromArgb((int)(255*a),under));
+    }
+    put(10,clean,new Rectangle(0,0,248,122));
+    put(11,toolsPair,new Rectangle(211,112,506,644));
+   }
+   // Reuse the actual front lip above the egg, with the cooking surface cut out.
+   using(var lip=pan.Clone(new Rectangle(228,294,1356,335),PixelFormat.Format32bppArgb)){
+    for(int x=0;x<lip.Width;x++){
+     double u=(x-509)/448.0;
+     int edge=112+(int)(57*Math.Sqrt(Math.Max(0,1-u*u)));
+     for(int y=0;y<edge;y++)lip.SetPixel(x,y,Color.Transparent);
+    }
+    put(22,lip,new Rectangle(0,0,lip.Width,lip.Height));
+   }
+   // Resample the neutral color and pigment coefficient together with the
+   // source alpha, then separate the layers at their final resolution.
+   {
+    using(var b=parts.Clone(crops[4],PixelFormat.Format32bppArgb))
+    using(var ink=new Bitmap(b.Width,b.Height)){
+     for(int y=0;y<b.Height;y++)for(int x=0;x<b.Width;x++){
+      var c=b.GetPixel(x,y);
+      if(c.A==0)continue;
+      int weight=Math.Max(0,c.R-c.G);
+      b.SetPixel(x,y,Color.FromArgb(c.A,c.G,c.G,c.G));
+      ink.SetPixel(x,y,Color.FromArgb(c.A,weight,weight,weight));
+     }
+     put(12,b,new Rectangle(0,0,b.Width,b.Height));
+     put(13,ink,new Rectangle(0,0,b.Width,b.Height));
+    }
+    g.Flush();
+    int ox=(12)%8*320+3,oy=(12)/8*192+3;
+    using(var plate=new Bitmap(314,186))
+    using(var mask=new Bitmap(314,186)){
+     for(int y=0;y<186;y++)for(int x=0;x<314;x++){
+      var c=sheet.GetPixel(ox+x,oy+y);
+      var coeff=sheet.GetPixel(ox+320+x,oy+y);
+      splitInk(plate,mask,x,y,c,coeff.R/255.0);
+      sheet.SetPixel(ox+x,oy+y,plate.GetPixel(x,y));
+      sheet.SetPixel(ox+320+x,oy+y,mask.GetPixel(x,y));
+     }
+    }
+   }
+   // Keep pigment beside its base. Other cells formerly held particle sprites.
+   int[] ids={8,9,10,11,12,13,22,23};
+   using(var compact=new Bitmap(1280,384)){
+    // Avoid GDI+ interpolating the straight alpha mask during the copy.
+    for(int i=0;i<ids.Length;i++)for(int y=0;y<192;y++)for(int x=0;x<320;x++)
+     compact.SetPixel(i%4*320+x,i/4*192+y,sheet.GetPixel(ids[i]%8*320+x,ids[i]/8*192+y));
+    compact.Save(output+"/animations/process_parts.png",ImageFormat.Png);
+   }
+  }
+  Press(source,output);
  }
 }

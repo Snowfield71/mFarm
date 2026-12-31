@@ -1,10 +1,10 @@
-using namespace System.Windows
+﻿using namespace System.Windows
 using namespace System.Windows.Media
 using namespace System.Windows.Media.Imaging
 Add-Type -AssemblyName PresentationCore
 $ErrorActionPreference='Stop'
 $d=$PSScriptRoot
-$tex="Server/assets/textures"
+$tex="ArtSource/scene-icons"
 function asset($file){[BitmapFrame]::Create([uri](Resolve-Path "$tex/$file.png").Path)}
 function brush($hex){[SolidColorBrush]::new([ColorConverter]::ConvertFromString("#$hex"))}
 function pic($im,$x,$y,$w,$h){$dc.DrawImage($im,[Rect]::new($x,$y,$w,$h))}

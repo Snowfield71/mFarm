@@ -2,7 +2,7 @@
 const fs=require('fs'),assert=require('assert').strict;
 const read=f=>fs.readFileSync(f,'utf8'), write=(f,s)=>fs.writeFileSync(__dirname+'/'+f,s);
 const recipes=read('Web/assets/scripts/config/RecipeConfig.ts');
-const ids=[...recipes.matchAll(/name: "([^"]+)", verb: "/g)].map(m=>m[1]);
+const ids=[...recipes.matchAll(/name: "([^"]+)", price: \d+, verb: "/g)].map(m=>m[1]);
 const shops=[[245,96],[389,145],[585,161],[481,237],[289,308],[192,207],[589,304]];
 assert.equal(ids.length,shops.length);
 const ink='#443d2d',terrain='#dbe8bd';

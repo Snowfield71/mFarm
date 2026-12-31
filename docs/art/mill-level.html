@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>风车磨坊 · 建筑等级交互原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff4dd;color:#663713;font:700 16px "Microsoft YaHei",sans-serif}
+main{max-width:1200px;margin:auto;padding:28px 24px 20px}
+header{display:flex;align-items:center;justify-content:space-between;padding:0 12px 19px}
+h1{font-size:26px;margin:0;color:#523014}header small{font-size:14px;color:#895529}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:21px}
+article{min-width:0;text-align:center;container-type:inline-size}
+.room{width:100%;aspect-ratio:752/1359;position:relative;background:url('../../Server/assets/textures/ui/farm/workshops/rooms/room_0.png') center/100% 100% no-repeat}
+button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}button:focus-visible{outline:2px solid #34734d}
+.name{position:absolute;left:50%;top:6.6225%;transform:translate(-50%,-50%);white-space:nowrap;font:900 8.036cqw/1 "Microsoft YaHei",sans-serif;color:#582d18;paint-order:stroke fill;-webkit-text-stroke:2.38cqw #fff6e1;filter:drop-shadow(0 .76cqw .08cqw #56281875);pointer-events:none}
+.rank{position:absolute;top:25.8%;left:22.6%;width:24.8%;height:8.3%;background:url('mill-sign.png') center/100% 92% no-repeat;filter:drop-shadow(0 .48cqw .28cqw #61290542);transform-origin:50% 9%;transition:transform .18s ease}
+.rank:hover{transform:rotate(-3deg)}.rank:active{transform:scale(.96)}
+.rank span{position:absolute;top:66%;left:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:1.1cqw;color:#652f0e;font:900 4.25cqw/1 "Microsoft YaHei",sans-serif;white-space:nowrap;text-shadow:0 .35cqw #ffe599}
+.rank img{width:6.3cqw;height:6.3cqw}
+footer{position:absolute;left:9.2%;width:81.6%;top:77.8%;height:16.9%;display:flex;flex-direction:column;justify-content:space-evenly;font-size:3.6cqw}
+.row,.slot,.go,.chip{display:flex;align-items:center;justify-content:center;gap:1cqw}
+.row{justify-content:space-evenly}
+img{width:8cqw;height:8cqw;object-fit:contain}
+.slot{width:25.5cqw;min-height:11cqw;font-size:3.5cqw}
+.sel{background:#ffe3a2;box-shadow:inset 0 0 0 .5cqw #d98b2a;border-radius:3cqw}
+hr{width:100%;height:.35cqw;background:#dfb675;border:none;margin:.55cqw 0}
+.go{padding:1.8cqw 4cqw;border:.43cqw solid #70390c;border-radius:5cqw;background:linear-gradient(#fff6a3 0%,#ffc14e 64%,#f39629 100%);box-shadow:inset 0 .6cqw #ffedac,0 .6cqw #a65a17;font-size:4cqw;color:#67330b}
+.go img{width:5.5cqw;height:5.5cqw}
+.good{color:#316b35}.go.good{background:linear-gradient(#def893,#9acf50);box-shadow:inset 0 .6cqw #efffb8,0 .6cqw #78963c;border-color:#52662d}
+.head{font-size:4.4cqw;color:#71390f}.head em{font-style:normal;color:#4c843a}
+h2{margin:14px 0 4px;font-size:18px;color:#613614}p{font-size:13px;color:#906337;margin:0}
+@media(max-width:800px){section{grid-template-columns:1fr}main{max-width:420px;margin:auto;padding:15px}header{display:block}h1{font-size:21px}article{margin-bottom:14px}}
+</style>
+<main><header><h1>风车磨坊 · 建筑等级</h1><small>交互原型　轻触窗边木牌查看等级详情</small></header>
+<section></section></main>
+<script>
+const assets='../../ArtSource/scene-icons/';
+const icon=k=>'<img alt="" src="'+assets+(k==='gold'?'ui/common/currency/icon_gold':'items/'+({wheat:'Vegetables/wheat',flour:'Processed',cornFlakes:'Foods',cereal:'Foods'}[k])+'/item_'+k)+'.png">';
+const up='<img src="level-up.png" alt="">';
+const states=[['日常生产','窗边木牌显示当前等级',2,false],['升级确认','原位切换，保留磨坊与操作区边框',2,true],['达到满级','收起升级箭头，保留等级牌',5,false]];
+for(const [title,desc,initial,opened] of states){
+ const el=document.createElement('article');document.querySelector('section').append(el);
+ let lv=initial,detail=opened;
+ function paint(){
+ const cap=lv>=3?4:3;
+ const footer=detail?'<div class="head">'+(lv===5?'风车磨坊已满级':'磨坊 Lv.'+lv+'　→　<em>Lv.'+(lv+1)+'</em>')+'</div><div class="good">'+(['','','队列容量由 3 格增加到 4 格','制作耗时累计减少 12%','每批有 10% 概率多产 1 件','耗时减少 12%　·　队列 4 格'][lv])+'</div><hr><div class="row"><button id="back">‹ 返回</button>'+(lv<5?'<span class="chip">'+icon('flour')+'面粉 ×'+lv+'</span><button id="upgrade" class="go good">'+icon('gold')+(80*2**(lv-1))+' 升级</button>':'<span>每批有 10% 概率多产 1 件</span>')+'</div>':
+ '<div class="row">'+['flour','cornFlakes','cereal'].map((k,i)=>'<span class="slot '+(i?'':'sel')+'">'+icon(k)+['面粉','玉米片','麦片'][i]+'</span>').join('')+'</div><hr><div class="row"><span class="chip good">'+icon('wheat')+' 12 / 3</span><span>队列 0/'+cap+'</span><span class="go">'+icon('gold')+'20 研磨</span></div>';
+ el.innerHTML='<div class="room"><div class="name">风车磨坊</div><button class="rank" aria-label="磨坊等级 '+lv+'，查看详情" aria-expanded="'+detail+'"><span>Lv.'+lv+(lv<5?up:'')+'</span></button><footer>'+footer+'</footer></div><h2>'+title+'</h2><p>'+desc+'</p>';
+ el.querySelector('.rank').onclick=()=>{detail=!detail;paint()};
+ if(detail)el.querySelector('#back').onclick=()=>{detail=false;paint()};
+ if(detail&&lv<5)el.querySelector('#upgrade').onclick=()=>{lv++;detail=false;paint()};
+ }
+ paint();
+}
+</script></html>

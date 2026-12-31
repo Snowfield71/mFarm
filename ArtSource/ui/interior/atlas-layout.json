@@ -1,5 +1,5 @@
 {
-  "common/interior_scenes/atlas_flowerhouse": {
+  "common/interior_scenes/flowerhouse/atlas_flowerhouse": {
     "width": 2048,
     "height": 2048,
     "parts": {
@@ -77,7 +77,7 @@
       }
     }
   },
-  "common/interior_scenes/atlas_greenhouse": {
+  "common/interior_scenes/greenhouse/atlas_greenhouse": {
     "width": 1536,
     "height": 512,
     "parts": {
@@ -113,7 +113,7 @@
       }
     }
   },
-  "common/interior_scenes/atlas_barn": {
+  "common/interior_scenes/barn/atlas_barn": {
     "width": 2016,
     "height": 1359,
     "parts": {
@@ -183,7 +183,7 @@
       }
     }
   },
-  "common/interior_scenes/atlas_chicken": {
+  "common/interior_scenes/chicken_coop/atlas_chicken": {
     "width": 1536,
     "height": 944,
     "parts": {
@@ -219,7 +219,7 @@
       }
     }
   },
-  "common/interior_scenes/atlas_warehouse": {
+  "common/interior_scenes/warehouse/atlas_warehouse": {
     "width": 1503,
     "height": 1096,
     "parts": {
@@ -237,7 +237,7 @@
       }
     }
   },
-  "common/interior_scenes/atlas_well": {
+  "common/interior_scenes/well/atlas_well": {
     "width": 1754,
     "height": 1359,
     "parts": {
@@ -267,7 +267,7 @@
       }
     }
   },
-  "common/interior_scenes/atlas_beehive": {
+  "common/interior_scenes/beehive/atlas_beehive": {
     "width": 2037,
     "height": 763,
     "parts": {

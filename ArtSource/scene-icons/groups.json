@@ -1,0 +1,279 @@
+{
+  "items/Atlases/supplies/decor_sheet": [
+    "items/Decorations/item_fence",
+    "items/Decorations/item_log",
+    "items/Decorations/item_palmTree",
+    "items/Decorations/item_pumpkinLantern",
+    "items/Decorations/item_stone",
+    "items/Decorations/item_tent",
+    "items/Decorations/item_tree"
+  ],
+  "items/Atlases/supplies/flowers_sheet": [
+    "items/Decorations/item_flower",
+    "items/Decorations/item_rose",
+    "items/Decorations/item_sunflower",
+    "items/Decorations/item_tulip"
+  ],
+  "items/Atlases/production/dessert_sheet": [
+    "items/Foods/item_applePie",
+    "items/Foods/item_cake",
+    "items/Foods/item_chocolateCake",
+    "items/Foods/item_cookie",
+    "items/Foods/item_cupcake",
+    "items/Foods/item_donut",
+    "items/Foods/item_eggTart",
+    "items/Foods/item_pie",
+    "items/Foods/item_strawberryCake"
+  ],
+  "items/Atlases/production/kitchen_soups_sheet": [
+    "items/Foods/item_autumnVegSoup",
+    "items/Foods/item_broccoliCheeseSoup",
+    "items/Foods/item_gingerVegStew",
+    "items/Foods/item_leekSoup",
+    "items/Foods/item_pasta",
+    "items/Foods/item_turnipSoup"
+  ],
+  "items/Atlases/production/bakery_sheet": [
+    "items/Foods/item_baguette",
+    "items/Foods/item_bread",
+    "items/Foods/item_butterToast",
+    "items/Foods/item_croissant",
+    "items/Foods/item_garlicBread",
+    "items/Foods/item_honeyToast",
+    "items/Foods/item_jamToast"
+  ],
+  "items/Atlases/production/kitchen_meals_sheet": [
+    "items/Foods/item_beetrootSalad",
+    "items/Foods/item_cabbageRoll",
+    "items/Foods/item_eggSandwich",
+    "items/Foods/item_friedEgg",
+    "items/Foods/item_garlicWinterRoll",
+    "items/Foods/item_greenEnergyBowl",
+    "items/Foods/item_kaleSalad",
+    "items/Foods/item_roastedBrusselsSprouts",
+    "items/Foods/item_winterRoastPlatter"
+  ],
+  "items/Atlases/production/drinks_sheet": [
+    "items/Foods/item_celeryJuice",
+    "items/Foods/item_gingerTea",
+    "items/Foods/item_watermelonJuice"
+  ],
+  "items/Atlases/production/mill_sheet": [
+    "items/Foods/item_cereal",
+    "items/Foods/item_cornFlakes",
+    "items/Processed/item_flour",
+    "items/Processed/item_oatmeal"
+  ],
+  "items/Atlases/production/livestock_sheet": [
+    "items/Foods/item_egg",
+    "items/Processed/item_butter",
+    "items/Processed/item_cheese",
+    "items/Processed/item_milk"
+  ],
+  "items/Atlases/harvest/harvest_starter_sheet": [
+    "items/Fruits/apple/item_apple",
+    "items/Fruits/banana/item_banana",
+    "items/Fruits/cherry/item_cherry",
+    "items/Fruits/strawberry/item_strawberry",
+    "items/Vegetables/carrot/item_carrot",
+    "items/Vegetables/corn/item_corn",
+    "items/Vegetables/cucumber/item_cucumber",
+    "items/Vegetables/potato/item_potato",
+    "items/Vegetables/pumpkin/item_pumpkin",
+    "items/Vegetables/tomato/item_tomato",
+    "items/Vegetables/wheat/item_wheat"
+  ],
+  "items/Atlases/seeds/seeds_starter_sheet": [
+    "items/Fruits/apple/item_apple_seed",
+    "items/Fruits/banana/item_banana_seed",
+    "items/Fruits/cherry/item_cherry_seed",
+    "items/Fruits/strawberry/item_strawberry_seed",
+    "items/Vegetables/carrot/item_carrot_seed",
+    "items/Vegetables/corn/item_corn_seed",
+    "items/Vegetables/cucumber/item_cucumber_seed",
+    "items/Vegetables/potato/item_potato_seed",
+    "items/Vegetables/pumpkin/item_pumpkin_seed",
+    "items/Vegetables/tomato/item_tomato_seed",
+    "items/Vegetables/wheat/item_wheat_seed"
+  ],
+  "items/Atlases/harvest/harvest_summer_sheet": [
+    "items/Fruits/watermelon/item_watermelon",
+    "items/Vegetables/eggplant/item_eggplant",
+    "items/Vegetables/okra/item_okra",
+    "items/Vegetables/peanut/item_peanut",
+    "items/Vegetables/sweetPepper/item_sweetPepper"
+  ],
+  "items/Atlases/seeds/seeds_summer_sheet": [
+    "items/Fruits/watermelon/item_watermelon_seed",
+    "items/Vegetables/eggplant/item_eggplant_seed",
+    "items/Vegetables/okra/item_okra_seed",
+    "items/Vegetables/peanut/item_peanut_seed",
+    "items/Vegetables/sweetPepper/item_sweetPepper_seed"
+  ],
+  "items/Atlases/production/preserves_sheet": [
+    "items/Processed/item_bananaSauce",
+    "items/Processed/item_carrotPuree",
+    "items/Processed/item_cherryJam",
+    "items/Processed/item_honey",
+    "items/Processed/item_jam",
+    "items/Processed/item_ketchup",
+    "items/Processed/item_sugar",
+    "items/Processed/item_water"
+  ],
+  "items/Atlases/supplies/gifts_sheet": [
+    "items/Special/item_jade",
+    "items/Special/item_luckyStar",
+    "items/Special/item_mysteryBox"
+  ],
+  "items/Atlases/supplies/tools_sheet": [
+    "items/Tools/item_cropSpeedTicket",
+    "items/Tools/item_doubleHarvestCard",
+    "items/Tools/item_goldBoostCard",
+    "items/Tools/item_greenhouseCard",
+    "items/Tools/item_makeUpSignInCard",
+    "items/Tools/item_pastureSpeedTicket",
+    "items/Tools/item_speedTicket",
+    "items/Tools/item_universalSeed"
+  ],
+  "items/Atlases/harvest/harvest_spring_sheet": [
+    "items/Vegetables/artichoke/item_artichoke",
+    "items/Vegetables/asparagus/item_asparagus",
+    "items/Vegetables/fennel/item_fennel",
+    "items/Vegetables/lettuce/item_lettuce",
+    "items/Vegetables/pea/item_pea",
+    "items/Vegetables/rhubarb/item_rhubarb"
+  ],
+  "items/Atlases/seeds/seeds_spring_sheet": [
+    "items/Vegetables/artichoke/item_artichoke_seed",
+    "items/Vegetables/asparagus/item_asparagus_seed",
+    "items/Vegetables/fennel/item_fennel_seed",
+    "items/Vegetables/lettuce/item_lettuce_seed",
+    "items/Vegetables/pea/item_pea_seed",
+    "items/Vegetables/rhubarb/item_rhubarb_seed"
+  ],
+  "items/Atlases/harvest/harvest_autumn_sheet": [
+    "items/Vegetables/beetroot/item_beetroot",
+    "items/Vegetables/broccoli/item_broccoli",
+    "items/Vegetables/celery/item_celery",
+    "items/Vegetables/ginger/item_ginger",
+    "items/Vegetables/sweetPotato/item_sweetPotato",
+    "items/Vegetables/turnip/item_turnip"
+  ],
+  "items/Atlases/seeds/seeds_autumn_sheet": [
+    "items/Vegetables/beetroot/item_beetroot_seed",
+    "items/Vegetables/broccoli/item_broccoli_seed",
+    "items/Vegetables/celery/item_celery_seed",
+    "items/Vegetables/ginger/item_ginger_seed",
+    "items/Vegetables/oatmeal/item_oatmeal_seed",
+    "items/Vegetables/sweetPotato/item_sweetPotato_seed",
+    "items/Vegetables/turnip/item_turnip_seed"
+  ],
+  "items/Atlases/harvest/harvest_winter_sheet": [
+    "items/Vegetables/brusselsSprouts/item_brusselsSprouts",
+    "items/Vegetables/chineseCabbage/item_chineseCabbage",
+    "items/Vegetables/garlic/item_garlic",
+    "items/Vegetables/kale/item_kale",
+    "items/Vegetables/leek/item_leek",
+    "items/Vegetables/spinach/item_spinach"
+  ],
+  "items/Atlases/seeds/seeds_winter_sheet": [
+    "items/Vegetables/brusselsSprouts/item_brusselsSprouts_seed",
+    "items/Vegetables/chineseCabbage/item_chineseCabbage_seed",
+    "items/Vegetables/garlic/item_garlic_seed",
+    "items/Vegetables/kale/item_kale_seed",
+    "items/Vegetables/leek/item_leek_seed",
+    "items/Vegetables/spinach/item_spinach_seed"
+  ],
+  "ui/common/hud/hud_sheet": [
+    "ui/common/currency/icon_diamond",
+    "ui/common/currency/icon_gold",
+    "ui/farm/home/entries/icon_entry_harvest",
+    "ui/shop/icons/icon_entry_shop",
+    "ui/common/navigation/icon_bag",
+    "ui/common/navigation/icon_catalog",
+    "ui/common/navigation/icon_gear",
+    "ui/common/navigation/icon_quest",
+    "ui/farm/home/entries/icon_billboard",
+    "ui/farm/home/fields/icon_field",
+    "ui/farm/home/tools/icon_shovel",
+    "ui/farm/common/navigation/icon_entry_farm_arrow",
+    "ui/farm/common/navigation/icon_entry_pasture_arrow",
+    "ui/farm/common/navigation/icon_entry_workshop_arrow",
+    "ui/achievement/medal_wall/icon_medal_wall_entry",
+    "ui/title/categories/icon_title_category_level"
+  ],
+  "ui/common/buttons/buttons_sheet": [
+    "ui/common/buttons/btn_button_amber",
+    "ui/common/buttons/btn_button_peach",
+    "ui/common/buttons/btn_button_rose",
+    "ui/common/buttons/btn_dialog_confirm",
+    "ui/common/buttons/btn_dialog_neutral"
+  ],
+  "ui/guide/guide_sheet": [
+    "ui/guide/icons/guide_away",
+    "ui/guide/icons/guide_cursor",
+    "ui/guide/icons/guide_pasture_hand",
+    "ui/guide/icons/guide_portrait_ledge"
+  ],
+  "ui/farm/pasture/actions/actions_sheet": [
+    "ui/farm/pasture/actions/icon_collect_pasture",
+    "ui/farm/pasture/actions/icon_hammer",
+    "ui/farm/pasture/actions/icon_pasture_billboard"
+  ],
+  "ui/farm/livestock/partners_sheet": [
+    "ui/farm/livestock/chicken/egg",
+    "ui/farm/livestock/chicken/icon_chicken_collect_all_basket",
+    "ui/farm/livestock/chicken/icon_chicken_slot_lock",
+    "ui/farm/livestock/chicken/prop_chicken_empty_nest",
+    "ui/farm/common/interior_scenes/barn/barn_hire_hay"
+  ],
+  "ui/farm/workshops/queue/queue_sheet": [
+    "ui/farm/workshops/queue/queue_1",
+    "ui/farm/workshops/queue/queue_2"
+  ],
+  "ui/inventory/categories/categories_sheet": [
+    "ui/inventory/icons/icon_inventory_all",
+    "ui/inventory/icons/icon_inventory_materials",
+    "ui/inventory/icons/icon_inventory_products",
+    "ui/inventory/icons/icon_inventory_seeds"
+  ],
+  "ui/inventory/dialogs/sell_sheet": [
+    "ui/inventory/buttons/btn_sell_minus",
+    "ui/inventory/buttons/btn_sell_plus",
+    "ui/inventory/dialogs/bg_sell_dialog",
+    "ui/inventory/dialogs/bg_sell_result"
+  ],
+  "ui/common/seasons/season_sheet": [
+    "ui/common/seasons/icon_season_autumn",
+    "ui/common/seasons/icon_season_spring",
+    "ui/common/seasons/icon_season_summer",
+    "ui/common/seasons/icon_season_winter"
+  ],
+  "ui/task/rewards/rewards_sheet": [
+    "ui/task/rewards/icon_reward_gold",
+    "ui/task/rewards/icon_reward_seed"
+  ],
+  "ui/task/tabs/task_tabs_sheet": [
+    "ui/task/tabs/task_tabs_branch",
+    "ui/task/tabs/task_tabs_daily",
+    "ui/task/tabs/task_tabs_main",
+    "ui/task/tabs/task_tabs_special"
+  ],
+  "ui/common/tabs/two_sections": [
+    "ui/title/categories/title_tabs_achievement",
+    "ui/title/categories/title_tabs_level",
+    "ui/title/categories/icon_title_category_achievement"
+  ],
+  "ui/achievement/medal_wall/medals_sheet": [
+    "ui/achievement/medal_wall/ornament_medal_wall_left",
+    "ui/achievement/medal_wall/ornament_medal_wall_right",
+    "ui/achievement/medal_wall/empty_medal",
+    "ui/achievement/medal_wall/bg_medal_slot"
+  ],
+  "ui/common/status/avatars/portraits_sheet": [
+    "avatar/seasons/autumn/avatar_farmgirl",
+    "avatar/seasons/spring/avatar_farmgirl",
+    "avatar/seasons/summer/avatar_farmgirl",
+    "avatar/seasons/winter/avatar_farmgirl"
+  ]
+}

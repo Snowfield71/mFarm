@@ -4,7 +4,6 @@ import {
   Color,
   Graphics,
   Label,
-  LabelOutline,
   Mask,
   Node,
   ScrollView,
@@ -28,7 +27,7 @@ import {
   ItemCategory,
   ItemDef,
 } from "../../../config/ItemConfig";
-import { fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
+import { mountConstruction, decorateBuilding, fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
 import {
   ENFORCE_FARM_SEASON_RESTRICTION,
   getSeasonInfo,
@@ -63,7 +62,9 @@ export function refreshLand(ui: any) {
 
 
 export function refreshPasture(ui: any) {
-  if (!ui.pastureRoot) return;
+  // switchWorld refreshes the destination under the curtain. Avoid constructing
+  // hidden buildings and requesting their textures at farm startup.
+  if (!ui.pastureRoot || ui.pastureRoot.active === false) return;
   ui.pastureTiles.forEach((tile: Node) => tile.destroy());
   ui.pastureTiles = [];
   for (const slot of LandSystem.getInstance().getBuildingSlots()) {
@@ -80,6 +81,7 @@ export function refreshPasture(ui: any) {
 
 
 export function refreshPastureSlot(ui: any, slotId: number) {
+  if (ui.pastureRoot?.active === false) return;
   const index = ui.pastureTiles.findIndex(
     (tile: Node) => tile.name === `Pasture_${slotId}`,
   );
@@ -112,9 +114,9 @@ export function createPastureTile(ui: any, slot: LandBlock): Node {
     autumn: "buildingPadAutumn",
     winter: "buildingPadWinter",
   }[season];
-  ui.applyUiIcon(padIcon, pad);
   tile.addChild(pad);
   const unlocked = LandSystem.getInstance().isPastureSlotUnlocked(slot.id);
+  if (unlocked) ui.applyUiIcon(padIcon, pad);
   const nextLockedSlotId = LandSystem.getInstance().getNextPastureUnlockSlotId();
   if (!unlocked) {
     const lockedIcon = {
@@ -164,6 +166,10 @@ export function handlePastureClick(ui: any, slotId: number) {
   const slot = LandSystem.getInstance().getBuildingSlot(slotId);
   if (!slot) return;
   const gm = GameManager.getInstance();
+  if (slot.construction) {
+    ui.toast(ui.itemName(slot.construction.id)+"建造中");
+    return;
+  }
   const chapter = gm.guideStep;
   if (chapter?.chapter && chapter.slotId === slotId) {
     if (chapter.chapter === "place") {
@@ -266,7 +272,7 @@ export function handleLockedPastureClick(ui: any, slotId: number) {
         ui.suppressNextPastureChangedRefresh = true;
         if (!land.expandPastureSlot(slotId)) {
           ui.suppressNextPastureChangedRefresh = false;
-          gm.addGold(cost);
+          gm.addGold(cost,"扩建");
           ui.toast("这块石板已经解锁");
           return;
         }
@@ -376,8 +382,8 @@ export function updateGrowingProgress(
   blockId: number,
   _progress: number,
 ) {
-  const tile = ui.landTiles.find((tile) => tile.name === `Land_${blockId}`);
-  if (!tile) {
+  const tile = ui.landTiles[blockId];
+  if (!tile || tile.name !== `Land_${blockId}`) {
     ui.refreshLandBlock(blockId);
     return;
   }
@@ -981,10 +987,17 @@ export function drawOccupiedMarker(ui: any, tile: Node, block: LandBlock) {
   const marker = new Node("OccupiedMarker");
   marker.setPosition(0, 5);
   marker.addComponent(UITransform).setContentSize(74, 74);
-  if (block.buildingId) {
+  if (block.construction) {
+    const frame=new Node("Construction");
+    frame.addComponent(UITransform).setContentSize(72,72);
+    marker.addChild(frame);
+    mountConstruction(ui,frame,block.construction.end,block.construction.tutorial?5000:30000,block.construction.id);
+  } else if (block.buildingId) {
     const icon = ui.createItemIcon(block.buildingId, 72, true);
     icon.setPosition(block.buildingId === "fence" ? 3 : 0, 0);
     marker.addChild(icon);
+    const level=GameManager.getInstance().facilityInfo(block.buildingId)?.level||1;
+    if(level>1) decorateBuilding(ui,marker,level);
   }
   tile.addChild(marker);
 

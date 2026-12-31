@@ -1,0 +1,52 @@
+<style>
+  html,body {background-color:#9edcf1}
+  #StartupShell {
+    position:absolute; inset:0; z-index:2; overflow:hidden; pointer-events:none;
+    background:#9edcf1 url("data:image/jpeg;base64,BOOT_THUMB") center/cover no-repeat;
+    opacity:1; transition:opacity .18s linear;
+    font:600 clamp(14px,2.1vh,19px)/1.4 system-ui,sans-serif; text-align:center;
+  }
+  #StartupShell img {position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0}
+  #StartupShell img.ready {opacity:1}
+  #StartupShell .status {
+    position:absolute; top:78%; left:50%; transform:translate(-50%,-50%);
+    width:min(76%,280px); padding:10px 12px 12px; color:#633810;
+    background:#fff1c9; border:3px solid #a65a21; border-radius:20px;
+    box-shadow:inset 0 0 0 3px #ffd474,0 3px 0 #79411f; box-sizing:border-box;
+  }
+  #StartupShell .track {position:relative; margin:6px 6% 0; height:9px;
+    border-radius:10px; overflow:hidden; background:#ac6a2e; border:1px solid #854716}
+  #StartupShell .track i {display:block; height:100%; width:42%; border-radius:inherit;
+    background:linear-gradient(#d9f57b,#75be38); animation:boot-sweep 1.25s ease-in-out infinite alternate}
+  @keyframes boot-sweep {from{transform:translateX(-20%)}to{transform:translateX(160%)}}
+  #GameDiv #error {z-index:4}
+  #GameDiv #splash {visibility:hidden!important}
+</style>
+<div id="StartupShell" role="status">
+  <img id="StartupLoadingArtwork" src="startup-loading.png" alt="" fetchpriority="high" decoding="async" draggable="false">
+  <div class="status"><span>农场准备中…</span><div class="track"><i></i></div></div>
+</div>
+<script>
+(function () {
+  var shell=document.getElementById('StartupShell');
+  var art=shell.querySelector('img'), bar=shell.querySelector('i'), label=shell.querySelector('span');
+  function ready(){if(art.naturalWidth)art.classList.add('ready')}
+  art.addEventListener('load',ready);
+  ready();
+  window.__farmProgress=function(done,total){
+    if(!total)return;
+    label.textContent='首屏资源 '+done+' / '+total;
+    bar.style.animation='none';
+    bar.style.width=Math.min(100,100*done/total)+'%';
+  };
+  window.__removeMoefarmStartupArtwork=function(){
+    if(!shell)return;
+    var old=shell;
+    shell=null;
+    old.style.opacity='0';
+    delete window.__farmProgress;
+    delete window.__removeMoefarmStartupArtwork;
+    setTimeout(function(){old.remove()},200);
+  };
+})();
+</script>

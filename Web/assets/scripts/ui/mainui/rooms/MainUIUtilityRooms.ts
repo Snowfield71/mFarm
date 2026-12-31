@@ -1,3 +1,5 @@
+import { quantityColor } from "../shared/QuantityColor";
+import { mountFacility } from "../panels/MainUIBusiness";
 import { BlockInputEvents, Button, Color, Graphics, Label, LabelOutline, Mask, Node, ScrollView, Tween, tween, UIOpacity, UITransform, Vec3, view } from "cc";
 import { Design } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
@@ -15,7 +17,7 @@ import { showPastureProductionSpeedUp } from "../farm/MainUICropSpeedUp";
 import {
   FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_SOURCE_WIDTH, FARM_BUILDING_SOURCE_HEIGHT,
   FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
-  attachSceneCloseArt, createFarmBuildingRoomTitle, interiorSourceXToDialog, interiorSourceYToDialog,
+  attachSceneCloseArt, createFarmBuildingRoomTitle, playRoomEntrance, interiorSourceXToDialog, interiorSourceYToDialog,
 } from "../farm/MainUILandShared";
 import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
 
@@ -152,17 +154,21 @@ export function openUtilityRoom(ui: any, slotId: number, id: UtilityRoomId, visi
   else if (id === "house") refresh = mountHouse(room, actors);
   else refresh = mountWell(room, actors);
 
-  dialog.addChild(createFarmBuildingRoomTitle(ui, "UtilityRoomTitle", ROOMS[id].title));
+  const title = createFarmBuildingRoomTitle(ui, "UtilityRoomTitle", ROOMS[id].title,
+    GameManager.getInstance().facilityInfo(id)?.level ?? 1);
+  dialog.addChild(title);
+  mountFacility(ui, title, id);
   const cross = new Node("UtilityRoomClose");
   cross.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE);
   cross.setPosition(FARM_BUILDING_DIALOG_CLOSE.x, FARM_BUILDING_DIALOG_CLOSE.y);
-  attachSceneCloseArt(cross);
+  attachSceneCloseArt(cross, ui);
   cross.addComponent(Button);
   cross.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
     close();
   });
   dialog.addChild(cross);
+  playRoomEntrance(dialog, blocker);
   tick();
   if (!closed) ui.schedule(tick, 0.5);
 }
@@ -341,6 +347,7 @@ function mountWarehouse(room: Room) {
     return [down, up].filter(Boolean).join(" ") || "包 " + compact(item.bag);
   }
   const gridPitch = 65;
+  const stockWidth=282, stockPitch=stockWidth/4, firstStockX=(stockPitch-stockWidth)/2;
   function makeScroller(parent: Node, name: string, width: number, height: number, y: number, horizontal: boolean) {
     const viewport = new Node(name);
     viewport.setPosition(0,y);
@@ -361,26 +368,30 @@ function mountWarehouse(room: Room) {
     function update(items: StockRow[]) {
       const visible = new Set(items.map(item=>item.itemId));
       for (const [id,tile] of tiles) if (!visible.has(id)) { tile.node.destroy(); tiles.delete(id); }
-      const nextW = horizontal ? Math.max(width,items.length * 94) : width;
+      const nextW = horizontal ? Math.max(width,items.length * stockPitch) : width;
       const nextH = horizontal ? height : Math.max(height,Math.ceil(items.length/4)*gridPitch);
       if (nextW !== w || nextH !== h) { w=nextW;h=nextH;size.setContentSize(w,h); }
       items.forEach((item,i)=>{
         let tile = tiles.get(item.itemId);
         if (!tile) {
           const node = new Node(name+"Item_"+item.itemId);
-          node.addComponent(UITransform).setContentSize(horizontal ? 92 : 64, horizontal ? 46 : 72);
+          node.addComponent(UITransform).setContentSize(horizontal ? stockPitch-4 : 64, horizontal ? 46 : 72);
           content.addChild(node);
           const face = new Node("Face"); node.addChild(face);
           const band = horizontal ? new Node("FlowerPriceColor") : undefined;
           const edge = new Node("WarehouseCardOutline");
-          if (band) { band.setPosition(-29.25, 0); node.addChild(band); }
+          if (band) { band.setPosition(0, -12); node.addChild(band); }
           node.addChild(edge);
           let count: Label;
           if (horizontal) {
-            const icon: Node = ui.createItemIcon(item.itemId,24);
-            icon.setPosition(-28,0); node.addChild(icon);
-            label(ui,node,getItem(item.itemId)?.name || item.itemId,10,16,9,57);
-            count = label(ui,node,"",10,16,-8,57,SOFT);
+            const icon: Node = ui.createItemIcon(item.itemId,21);
+            icon.setPosition(-20,9); node.addChild(icon);
+            const title=label(ui,node,getItem(item.itemId)?.name || item.itemId,10,11,9,40);
+            count = label(ui,node,"",10,0,-12,62,quantityColor());
+            for(const line of [title,count]){
+              line.enableWrapText=false;
+              line.overflow=Label.Overflow.SHRINK;
+            }
           } else {
             // Match MainUIPanelCore's inventory cell, scaled as a single unit.
             node.setScale(0.875, 0.875, 1);
@@ -389,7 +400,7 @@ function mountWarehouse(room: Room) {
             const icon: Node = ui.createItemIcon(item.itemId, 37, true);
             icon.setPosition(0, 15); node.addChild(icon);
             const title = ui.makeLabel(ui.itemName(item.itemId), 10, new Color(91,52,26), true, 0,-8,58,14);
-            const amountText: Node = ui.makeLabel("x" + item.stored, 12, new Color(83,43,17), true, 0,-24,56,18);
+            const amountText: Node = ui.makeLabel("x" + item.stored, 12, quantityColor(), true, 0,-24,56,18);
             amountText.name = "WarehouseCount";
             count = amountText.getComponent(Label)!;
             // The quantity changes in place after transfers; render the live string.
@@ -412,7 +423,7 @@ function mountWarehouse(room: Room) {
         }
         if (tile.index !== i) {
           tile.index=i;
-          tile.node.setPosition(horizontal ? 47+i*94 : (0.5+i%4)*gridPitch, horizontal ? -24 : -(0.5+Math.floor(i/4))*gridPitch);
+          tile.node.setPosition(horizontal ? (i+.5)*stockPitch : (0.5+i%4)*gridPitch, horizontal ? -24 : -(0.5+Math.floor(i/4))*gridPitch);
         }
         const chosen = selected===item.itemId;
         if (tile.selected !== chosen) {
@@ -422,15 +433,13 @@ function mountWarehouse(room: Room) {
           } else {
             const fill = chosen ? new Color(255,241,196) : new Color(255,235,196,250);
             const edge = chosen ? new Color(220,111,29) : new Color(208,137,66);
-            fillRoundRect(tile.face,91,44,8,fill);
+            fillRoundRect(tile.face,stockPitch-4,44,8,fill);
             tile.edge.getComponent(Graphics)?.clear();
-            strokeRoundRect(tile.edge,91,44,8,edge,chosen ? 1.8 : 1.2);
+            strokeRoundRect(tile.edge,stockPitch-4,44,8,edge,chosen ? 1.8 : 1.2);
             const paint = tile.band.getComponent(Graphics) || tile.band.addComponent(Graphics);
             paint.clear();
             paint.fillColor = chosen ? new Color(255,220,139) : new Color(255,224,157);
-            paint.roundRect(-16.25, -22, 32.5, 44, 8);
-            paint.fill();
-            paint.rect(0, -22, 16.25, 44);
+            paint.roundRect(-30, -8, 60, 16, 5);
             paint.fill();
           }
         }
@@ -444,7 +453,7 @@ function mountWarehouse(room: Room) {
   }
   const grid=makeScroller(paper,"WarehouseStorageGrid",4*gridPitch,3*gridPitch,-13.5,false);
   const stripY = 22;
-  const strip=makeScroller(dock,"WarehouseStockStrip",282,48,stripY,true);
+  const strip=makeScroller(dock,"WarehouseStockStrip",stockWidth,48,stripY,true);
   const empty = label(ui,dock,"",11,0,stripY,232,SOFT);
   const controlsY = -28;
   function makeQuantityStepper(name: string, x: number, caption: string, delta: number) {
@@ -491,7 +500,7 @@ function mountWarehouse(room: Room) {
     Tween.stopAllByTarget(stockCue);
     stockCue.active = x !== null;
     if (x === null) return;
-    const y = x === -94 ? stripY + 31 : controlsY + 24;
+    const y = x === firstStockX ? stripY + 31 : controlsY + 24;
     stockCue.setPosition(x, y);
     tween(stockCue).bindNodeState(true).repeatForever(tween(stockCue)
       .to(0.48, { position: new Vec3(x, y - 6, 0) }, { easing: "sineInOut" })
@@ -557,7 +566,7 @@ function mountWarehouse(room: Room) {
     updateLabel(empty,currentRows.length?"":"当前分类没有物品");
     refreshTransferControls();
     syncStockCue(!guiding || !showStock || !currentRows.length ? null :
-      !selected ? -94 : store.button.interactable ? 102 : 31);
+      !selected ? firstStockX : store.button.interactable ? 102 : 31);
     if (!showing) return;
     updateLabel(storageTitle, prepMode ? "配方备料" : "仓库存储");
     if (categoryUI.root.active === prepMode) categoryUI.root.active = !prepMode;
@@ -935,7 +944,7 @@ function mountWell(room: Room, actors: Node) {
   water.setPosition(0, 21);
   yieldCard.addChild(water);
   label(ui, yieldCard, "本轮井水", 12, 0, -12, 82, SOFT);
-  const yieldCount = label(ui, yieldCard, "", 16, 0, -32, 78);
+  const yieldCount = label(ui, yieldCard, "", 16, 0, -32, 78, quantityColor());
   const tray = skin(dock, "WellControlTray", "wellHudTray", 174, 98, 51);
   skin(tray, "WellStatusDrop", "wellHudDrop", 20, 20, -63, 32);
   const status = label(ui, tray, "", 14, -29, 32, 55);

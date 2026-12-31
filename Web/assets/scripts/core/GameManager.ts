@@ -1,3 +1,4 @@
+import { available, MENUS, newBusiness, record as logBusiness, requirements, type Kind } from './FarmBusiness';
 import { HOUSE_DECOR, normalizeHouseLayout, type HouseLayout } from "../config/HouseDecorConfig";
 import { _decorator, Component, Node, ResolutionPolicy, resources, SpriteFrame, view } from 'cc';
 import { DataManager, SaveData, type FarmGrowth, type FarmOrder } from './DataManager';
@@ -6,7 +7,7 @@ import { PREVIEW } from 'cc/env';
 import { GameValues, Design, DEV_FARM } from '../config/GameConfig';
 import { getPlantableCrops, ITEM_DB, ItemCategory } from '../config/ItemConfig';
 import { isSeasonAllowed, getSeasonInfo, Season } from '../config/SeasonConfig';
-import { buildDeliveryOffers, getAllRecipes } from '../config/RecipeConfig';
+import { buildDeliveryOffers, getAllRecipes, getRecipe } from '../config/RecipeConfig';
 import { getPlayerTitle, PlayerTitleDefinition } from '../config/TitleConfig';
 import { Logger } from '../utils/Logger';
 import { ImageCache } from '../utils/ImageCache';
@@ -138,6 +139,25 @@ export class GameManager extends Component {
     taskProgress: Record<string, number> = {};
     claimedTasks: string[] = [];
     private farmOrders: FarmOrder[] = [];
+    private trackedOrderId = 0;
+    private lastStarterOrderDate = '';
+
+    get trackedOrder() {
+        return this.trackedOrderId ? this.farmOrders.find(o => o.id === this.trackedOrderId) : undefined;
+    }
+
+    trackOrder(id: number) {
+        if (id && !this.farmOrders.some(o => o.id === id)) return false;
+        if (id !== this.trackedOrderId) {
+            this.trackedOrderId = id;
+            this.requestSave();
+        }
+        return true;
+    }
+
+    get starterOrderExp() {
+        return this.playerLevel < ITEM_DB.chickenCoop.unlockLevel && this.lastStarterOrderDate !== gameDateKey() ? 65 : 0;
+    }
     dailySignInDay: number = 0;
     lastDailySignInDate: string = '';
     doubleHarvestCharges: number = 0;
@@ -149,6 +169,55 @@ export class GameManager extends Component {
     claimedTitleIds: string[] = [];
     // Hundredths of one unit. Never transfer crop credit between different products.
     private growth = newGrowth();
+    business = newBusiness();
+
+    mealPlan(id: string) {
+        const menu = available(this.business).find(m => m.id === id);
+        if (!menu) return;
+        const inv = InventorySystem.getInstance(), craft = CraftSystem.getInstance();
+        const jobs: Record<string,string> = {};
+        for (const job of craft.getAllActiveCrafts()) {
+            const item = getRecipe(job.recipeId)?.product.itemId;
+            if (item) jobs[item] = job.progress >= 100 ? "待领取" : jobs[item] || "制作中";
+        }
+        const needs = requirements(menu,this.playerLevel,key=>inv.getItemCount(key),
+            key=>!!this.facilityInfo(key)?.placed,index=>craft.workshopReady(index),jobs);
+        const price = Object.keys(menu.goods).reduce((sum,key)=>sum+menu.goods[key]*
+            (DELIVERY_OFFERS.get(key)?.price ?? Math.ceil(ITEM_DB[key].sellPrice*1.15)),0);
+        return { menu, needs, reward: Math.ceil(price*1.1) };
+    }
+
+    trackMeal(id: string) {
+        if (id) {
+            const plan = this.mealPlan(id);
+            if (!plan || plan.needs.some(n=>n.reason)) return false;
+        }
+        this.business.active = id;
+        this.requestSave();
+        return true;
+    }
+
+    deliverMeal(id: string) {
+        const b = this.business;
+        if (!id || b.active !== id) return 0;
+        const plan = this.mealPlan(id);
+        if (!plan || plan.needs.length) return 0;
+        const { menu, reward } = plan, inv = InventorySystem.getInstance();
+        return inv.runBatch(()=>{
+            b.active = "";
+            const today = this.marketDay();
+            if (b.lastDay !== today) { b.lastDay = today; b.finished = []; }
+            b.finished.push(id);
+            for (const key of Object.keys(menu.goods)) inv.removeItem(key,menu.goods[key]);
+            b.completed++;
+            if (menu.season && b.seasons.indexOf(menu.season)<0) b.seasons.push(menu.season);
+            this.addGold(reward,"套餐",menu.name,1);
+            if (b.completed === 1) this.addAchievement("first_meal");
+            if (b.seasons.length === 4) this.addAchievement("season_chef");
+            this.requestSave();
+            return reward;
+        });
+    }
 
     // Persist the next draw with the harvest. Reopening the same saved state
     // produces the same result; presentation never draws from this stream.
@@ -210,6 +279,7 @@ export class GameManager extends Component {
         inv.runBatch(() => {
             this.rollDrop(indoor ? building : source, seed?.growthTime || 30, blockId);
             const record = this.growth.crops[id] || (this.growth.crops[id] = { count: 0, best: 0 });
+            logBusiness(this.business,"收获",0,id,count);
             record.count++;
             if (record.count === 1000) this.addAchievement('crop_master');
             const info = this.cropRecord(id);
@@ -263,7 +333,8 @@ export class GameManager extends Component {
         return inv.runBatch(() => {
             if (!inv.removeItem(info.material, info.amount)) return false;
             this.growth.levels[id] = expected + 1;
-            this.spendGold(info.cost);
+            this.spendGold(info.cost,"升级",id);
+            this.eventManager.emit("pastureChanged");
             this.requestSave();
             return true;
         });
@@ -380,6 +451,7 @@ export class GameManager extends Component {
             m.hiredUntil = Math.max(now,end) + days * 86400000;
         }
         this.gold -= quote.cost;
+        logBusiness(this.business,"续养",-quote.cost);
         this.eventManager.emit('goldChanged',this.gold);
         this.eventManager.emit('pastureSlotChanged',{slotId});
         this.eventManager.emit('guideChanged');
@@ -422,12 +494,11 @@ export class GameManager extends Component {
         // Reserve before the synchronous slot event.
         const token = 'pasture:egg:' + slotId;
         this.guideDone.push(token);
-        if (!land.occupyBuildingSlot(slotId,'chickenCoop')) {
+        if (!land.beginConstruction(slotId,'chickenCoop',true)) {
             this.guideDone.splice(this.guideDone.indexOf(token),1);
             inv.addItem('chickenCoop',1);
             return false;
         }
-        land.finishLivestockProduction(slotId,0);
         this.eventManager.emit('guideChanged');
         this.requestSave();
         return true;
@@ -442,13 +513,14 @@ export class GameManager extends Component {
             if (egg && this.playerLevel >= ITEM_DB.chickenCoop.unlockLevel) {
                 const slotId = Number(egg.split(':')[2]);
                 const coop = LandSystem.getInstance().getBuildingSlot(slotId);
+                if (coop?.construction) return { title:'建造鸡舍', message:'木架搭好了，完工后就可以收蛋。', buildingId:'chickenCoop', slotId, waiting:true };
                 if (coop?.buildingId === 'chickenCoop' && !coop.buildingCollectCount)
                     return { chapter:'egg', slotId, buildingId:'chickenCoop', title:'收取第一枚鸡蛋',
                         message:'回到牧场，去鸡舍收蛋吧！' };
             }
             const item = GUIDE_BUILDINGS.find(b => b.unlockLevel <= this.playerLevel &&
                 done.indexOf('building:' + b.id) < 0);
-            if (!item) return null;
+            if (!item || LandSystem.getInstance().getBuildingSlots().some(s=>s.construction?.id===item.id)) return null;
             const owned = InventorySystem.getInstance().hasItems(item.id, 1);
             if (item.id === 'chickenCoop') {
                 const land = LandSystem.getInstance();
@@ -584,6 +656,7 @@ export class GameManager extends Component {
     seasonalNativePlantCount: number = 0;
     seasonalCrossSeasonPlantCount: number = 0;
     hasLoaded: boolean = false;
+    startupMetrics?: { preloadMs: number; revealMs: number; sources: number; failed: number; startMs: number };
     private saveQueued = false;
     private saveFailureShown = false;
     private pendingOfflineSave = false;
@@ -614,20 +687,25 @@ export class GameManager extends Component {
             subjectBottomFromTop: ACTIVE_LOADING_THEME.subjectBottomFromTop,
         });
         const loadingStartedAt = Date.now();
-        const minimumLoadingScreenMs = 750;
+        const startMs = typeof performance !== "undefined" && performance.now ? Math.round(performance.now()) : 0;
         // 延迟一帧初始化，确保所有子管理器 start 已调用
         this.scheduleOnce(async () => {
             this.restoreSession();
             const imageCache = ImageCache.getInstance();
             const loadingUiAssetTotal = 4;
-            const preloadAssetTotal = imageCache.getPreloadAssetTotal();
+            const timing = typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function' && typeof performance.now === 'function'
+                ? performance : undefined;
+            const resourceStart = timing?.now() ?? 0;
+            const initialAttempts = imageCache.requestAttempts;
+            const startup = imageCache.startupPlan(getSeasonInfo().season);
+            let revealing = false;
             let loadingUiCompleted = 0;
             let preloadCompleted = 0;
-            let reportedPreloadTotal = preloadAssetTotal;
             const refreshLoadingProgress = () => {
                 loadingScreen.setProgress(
                     loadingUiCompleted + preloadCompleted,
-                    loadingUiAssetTotal + reportedPreloadTotal,
+                    loadingUiAssetTotal + startup.groups.size,
+                    startup.icons,
                 );
             };
             refreshLoadingProgress();
@@ -662,21 +740,25 @@ export class GameManager extends Component {
                 apply: (spriteFrame: SpriteFrame | null) => void,
             ) => {
                 try {
-                    apply(await loadSpriteFrame(path));
+                    const frame = await loadSpriteFrame(path);
+                    if (!revealing) apply(frame);
                 } catch (error) {
                     Logger.warn(TAG, `应用加载界面素材失败，继续场景预加载：${path}`, error);
                 } finally {
+                    if (revealing) return;
                     loadingUiCompleted += 1;
                     refreshLoadingProgress();
                 }
             };
 
             // 装饰图与实际场景图片并行请求；任意装饰图失败或超时都不能阻断主流程。
-            const loadingUiPromise = Promise.all([
-                loadAndApplyLoadingAsset(
-                    ACTIVE_LOADING_THEME.artworkPath,
-                    loadingScreen.setArtwork,
-                ),
+            if (loadingScreen.useStartupImage()) {
+                loadingUiCompleted++;
+                refreshLoadingProgress();
+            } else {
+                void loadAndApplyLoadingAsset(ACTIVE_LOADING_THEME.artworkPath, loadingScreen.setArtwork);
+            }
+            void Promise.all([
                 loadAndApplyLoadingAsset(
                     ACTIVE_LOADING_THEME.panelPath,
                     loadingScreen.setPanelArtwork,
@@ -690,23 +772,18 @@ export class GameManager extends Component {
                     loadingScreen.setTitleArtwork,
                 ),
             ]);
-            const preloadPromise = imageCache.preloadAllAssets((completed, total) => {
+            const preloadPromise = imageCache.preloadStartup(startup, (completed) => {
                 preloadCompleted = completed;
-                reportedPreloadTotal = total;
                 refreshLoadingProgress();
             });
-            const [, loaded] = await Promise.all([loadingUiPromise, preloadPromise]);
+            const loaded = await preloadPromise;
+            this.startupMetrics = { startMs, preloadMs: Date.now()-loadingStartedAt,
+                revealMs: 0, sources: loaded.sources, failed: loaded.failed };
             Logger.info(
                 TAG,
-                `🖼️ 全部图片请求完成：物品 ${loaded.items}，UI ${loaded.ui}，失败 ${loaded.failed}`,
+                `🖼️ 首屏远程源图 ${loaded.sources}，加载尝试 ${loaded.attempts}，逻辑图标 ${loaded.icons}，失败 ${loaded.failed}`,
             );
-            const remainingDisplayMs =
-                minimumLoadingScreenMs - (Date.now() - loadingStartedAt);
-            if (remainingDisplayMs > 0) {
-                await new Promise<void>((resolve) => {
-                    this.scheduleOnce(resolve, remainingDisplayMs / 1000);
-                });
-            }
+            Logger.info(TAG, `首屏远程预加载完成于启动后 ${Date.now()-loadingStartedAt} ms`);
             this.createMainUI();
             // MainUI is appended after the loading node. Keep the loading
             // screen above it for the initialization frame; finish() then
@@ -715,8 +792,24 @@ export class GameManager extends Component {
             if (loadingScreen.node.isValid) {
                 loadingScreen.node.setSiblingIndex(this.node.children.length - 1);
             }
-            await new Promise<void>((resolve) => this.scheduleOnce(resolve, 0));
+            await Promise.all([
+                new Promise<void>(resolve => this.scheduleOnce(resolve, 0)),
+                loadingScreen.waitForReveal(),
+            ]);
+            revealing = true;
             await loadingScreen.finish();
+            this.startupMetrics.revealMs = Date.now()-loadingStartedAt;
+            // Resource Timing includes browser cache hits. Count only completed PNG entries
+            // from this startup window, separately from loader calls and local decorations.
+            if (timing) {
+                const entries = timing.getEntriesByType('resource').filter(e =>
+                    e.startTime >= resourceStart && e.name.indexOf('/assets/textures/') >= 0 &&
+                    /\.png(?:\?|$)/i.test(e.name));
+                const urls = new Set(entries.map(e => e.name));
+                const bytes = entries.reduce((n,e) => n + ((e as PerformanceResourceTiming).transferSize || 0), 0);
+                Logger.info(TAG, `首屏揭幕耗时 ${Date.now()-loadingStartedAt} ms，浏览器报告图片传输 ${bytes} B（缓存或不可见条目可能为零）`);
+                Logger.info(TAG, `首屏揭幕时，远程图片加载尝试 ${imageCache.requestAttempts - initialAttempts}，浏览器已完成记录 ${entries.length}，不同 URL ${urls.size}（含缓存）`);
+            }
             this.hasLoaded = true;
             if (this.dataManager.recoveryNotice)
                 this.eventManager.emit('saveNotice', this.dataManager.recoveryNotice);
@@ -726,7 +819,7 @@ export class GameManager extends Component {
                 this.saveGame();
             }
             Logger.info(TAG, '✅ 萌田农场启动完成');
-        }, 0.15);
+        }, 0);
     }
 
     /** 创建所有子系统节点 */
@@ -777,6 +870,8 @@ export class GameManager extends Component {
             // Old explicit skips used null. Keep the farm done and restore only building lessons.
             saveData.guideDone === null ? GUIDE.map(([action]) => action) : null;
         this.titleRemainders = { ...saveData?.titleRemainders };
+        this.business = { ...newBusiness(), ...saveData?.business };
+        if (!MENUS.some(m=>m.id===this.business.active)) this.business.active = "";
         this.growth = { ...newGrowth(), ...saveData?.growth };
         this.collectedSeals = Array.isArray(saveData?.collectedSeals)
             ? Array.from(new Set(saveData.collectedSeals.filter(id => !!this.sealInfo(id)))) : [];
@@ -809,6 +904,12 @@ export class GameManager extends Component {
                     ? this.claimedDailyQuests.indexOf(task.id) >= 0 || history.has(this.lastQuestDate + ':' + task.id)
                     : history.has(task.id))
             ).map(task => task.id);
+            this.lastStarterOrderDate = saveData.lastStarterOrderDate || '';
+            this.trackedOrderId = 0;
+            if (saveData.trackedOrderId && this.farmOrders.some(o => o?.id === saveData.trackedOrderId)) {
+                this.getFarmOrders();
+                if (this.farmOrders.some(o => o.id === saveData.trackedOrderId)) this.trackedOrderId = saveData.trackedOrderId;
+            }
             this.dailySignInDay = Math.max(0, Math.min(7, saveData.dailySignInDay || 0));
             this.lastDailySignInDate = saveData.lastDailySignInDate || '';
             this.doubleHarvestCharges = Math.max(0, saveData.doubleHarvestCharges || 0);
@@ -846,6 +947,7 @@ export class GameManager extends Component {
                 saveData.greenhouseBlocks || [],
                 resetGreenhouseUnlocks,
             );
+            LandSystem.getInstance().finishConstruction();
             this.pendingGreenhouseUnlockMigration = resetGreenhouseUnlocks;
             if (this.guideDone) {
                 for (const slot of LandSystem.getInstance().getBuildingSlots()) {
@@ -859,6 +961,8 @@ export class GameManager extends Component {
                 saveData.maxCraftTables || 1,
                 saveData.workshopTables,
                 saveData.ownedWorkshopIds,
+                saveData.workshopLevels,
+                saveData.workshopSites,
             );
             if (saveData.ownedWorkshopIds === undefined) this.pendingOfflineSave = true;
             Logger.info(TAG, '📂 存档加载完成', `等级:${this.playerLevel}`);
@@ -962,6 +1066,8 @@ export class GameManager extends Component {
             nextCraftId: craftSave.nextCraftId,
             maxCraftTables: craftSave.maxCraftTables,
             workshopTables: craftSave.workshopTables,
+            workshopLevels: craftSave.workshopLevels,
+            workshopSites: craftSave.workshopSites,
             ownedWorkshopIds: craftSave.ownedWorkshopIds,
             unlockedRecipes: this.unlockedRecipes,
             discoveredItems: this.discoveredItems,
@@ -973,6 +1079,8 @@ export class GameManager extends Component {
             claimedDailyQuests: this.claimedDailyQuests,
             lastQuestDate: this.lastQuestDate,
             farmOrders: this.farmOrders.slice(),
+            trackedOrderId: this.trackedOrderId,
+            lastStarterOrderDate: this.lastStarterOrderDate,
             taskProgress: this.taskProgress,
             claimedTasks: this.claimedTasks,
             dailySignInDay: this.dailySignInDay,
@@ -984,6 +1092,7 @@ export class GameManager extends Component {
             equippedTitleId: this.equippedTitleId,
             claimedTitleIds: this.claimedTitleIds,
             equippedMedalId: this.equippedMedalId,
+            business: this.business,
             growth: { ...this.growth, premiums: InventorySystem.getInstance().exportPremiums() },
             collectedSeals: this.collectedSeals.slice(),
             firstHenHired: this.firstHenHired,
@@ -1070,9 +1179,18 @@ export class GameManager extends Component {
     }
 
     // ===== 货币 =====
-    addGold(amount: number) { this.gold += amount; this.eventManager.emit('goldChanged', this.gold); }
-    spendGold(amount: number): boolean {
-        if (this.gold >= amount) { this.gold -= amount; this.eventManager.emit('goldChanged', this.gold); return true; }
+    addGold(amount: number, kind: Kind = "奖励", id = "", n = 0) {
+        logBusiness(this.business,kind,amount,id,n);
+        this.gold += amount;
+        this.eventManager.emit('goldChanged', this.gold);
+    }
+    spendGold(amount: number, kind: Kind = "扩建", id = "", n = 0): boolean {
+        if (this.gold >= amount) {
+            logBusiness(this.business,kind,-amount,id,n);
+            this.gold -= amount;
+            this.eventManager.emit('goldChanged', this.gold);
+            return true;
+        }
         return false;
     }
     addDiamond(amount: number) { this.diamond += amount; this.eventManager.emit('diamondChanged', this.diamond); }
@@ -1124,6 +1242,7 @@ export class GameManager extends Component {
             this.requestSave();
         });
         evt.on('cropPlanted', (data: any) => {
+            logBusiness(this.business,"种植",0,data.cropType,1);
             this.advanceTaskProgress('cropPlanted', data);
             this.recordSeasonalPlanting(data);
             this.evaluateAchievements();
@@ -1612,12 +1731,17 @@ export class GameManager extends Component {
         // unseen products, then reuse the least recently delivered candidate.
         const history = Array.isArray(previous?.recent) ? previous.recent.slice(-8) : [];
         const recent = delivered && previous ? history.concat(previous.itemId).slice(-8) : history;
-        let candidates = choices;
-        if (delivered && !rotateStarter && choices.length > 1) {
-            const oldest = Math.min(...choices.map(key => recent.lastIndexOf(key)));
-            candidates = choices.filter(key => recent.lastIndexOf(key) === oldest);
+        // Keep the tutorial flour ticket intact. Only constrain replacements,
+        // never rewrite other tickets or charge for an unavailable building.
+        const needsCrop = previous && this.playerLevel < ITEM_DB.chickenCoop.unlockLevel &&
+            !this.farmOrders.some((o, slot) => slot !== index && STARTER_PRODUCE.has(o?.itemId));
+        let candidates = needsCrop ? choices.filter(key => STARTER_PRODUCE.has(key)) : choices;
+        if (!candidates.length) candidates = choices;
+        if (delivered && !rotateStarter && candidates.length > 1) {
+            const oldest = Math.min(...candidates.map(key => recent.lastIndexOf(key)));
+            candidates = candidates.filter(key => recent.lastIndexOf(key) === oldest);
         }
-        const itemId = rotateStarter ? rotated[0] :
+        const itemId = rotateStarter && !needsCrop ? rotated[0] :
             ((!paid && candidates.find(key => inv.getItemCount(key) > 0)) || candidates[0]);
         let count = Math.max(1, Math.min(3, inv.getItemCount(itemId)));
         if (previous?.itemId === itemId && previous.count === count) count = count % 3 + 1;
@@ -1650,8 +1774,9 @@ export class GameManager extends Component {
         const cost = ORDER_CHANGE_COST[currency];
         if (this[currency] < cost) return false;
         // Publish both changes before currency listeners can save or re-enter.
+        if (this.trackedOrderId === id) this.trackedOrderId = 0;
         this.farmOrders[index] = next;
-        if (currency === "gold") this.spendGold(cost);
+        if (currency === "gold") this.spendGold(cost,"换单");
         else this.spendDiamond(cost);
         this.requestSave();
         return true;
@@ -1665,8 +1790,14 @@ export class GameManager extends Component {
         return inv.runBatch(() => {
             if (!inv.removeItem(order.itemId, order.count)) return 0;
             const gold = DELIVERY_OFFERS.get(order.itemId)!.price * order.count;
+            if (this.trackedOrderId === id) this.trackedOrderId = 0;
             this.farmOrders[index] = this.nextFarmOrder(index, false, true);
-            this.addGold(gold);
+            const bonus = this.starterOrderExp;
+            if (bonus) {
+                this.lastStarterOrderDate = gameDateKey();
+                this.addExperience(bonus);
+            }
+            this.addGold(gold,"订单",order.itemId,order.count);
             this.advanceGuide('deliver');
             this.requestSave();
             return gold;
@@ -1705,7 +1836,7 @@ export class GameManager extends Component {
             day !== this.marketDay() || expected !== this.saleQuote(id, count, day)) return 0;
         return inv.runBatch(() => {
             let paid = 0;
-            inv.sellSlotItem(index, count, amount => { paid = this.applySaleGold(amount, id, day); });
+            inv.sellSlotItem(index, count, amount => { paid = this.applySaleGold(amount, id, day, count); });
             return paid;
         });
     }
@@ -1746,10 +1877,10 @@ export class GameManager extends Component {
         return this.titleAmount('sale', base, rate, commit);
     }
 
-    applySaleGold(baseGold: number, itemId = '', day = this.marketDay()): number {
+    applySaleGold(baseGold: number, itemId = '', day = this.marketDay(), count = 0): number {
         const awarded = this.saleAmount(baseGold, true, itemId, day);
         if (this.goldBoostCharges > 0 && baseGold > 0) this.goldBoostCharges--;
-        this.addGold(awarded);
+        this.addGold(awarded,"出售",itemId,count);
         this.requestSave();
         return awarded;
     }

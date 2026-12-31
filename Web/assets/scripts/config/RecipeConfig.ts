@@ -1,6 +1,6 @@
 /**
  * 合成配方配置 - 萌田农场
- * 基于 docs/items-and-recipes.md 第三部分
+ * 对应 docs/gameplay/items-and-recipes.md
  */
 
 import type { ItemDef } from "./ItemConfig";

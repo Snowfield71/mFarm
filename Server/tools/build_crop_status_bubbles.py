@@ -10,7 +10,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SERVER = Path(__file__).resolve().parents[1]
 ASSETS = SERVER / "assets/textures"
-OUTPUT = ASSETS / "ui/farm/home/crop_status_bubbles_sheet.png"
+OUTPUT = ASSETS / "ui/farm/home/crops/crop_status_bubbles_sheet.png"
 SCRIPTS = SERVER.parent / "Web/assets/scripts"
 ITEM_CONFIG = SCRIPTS / "config/ItemConfig.ts"
 IMAGE_CACHE = SCRIPTS / "utils/ImageCache.ts"

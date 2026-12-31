@@ -151,7 +151,7 @@ export function bindEvents(ui: any) {
   const titleIds = new Set<string>();
   let scheduled = false;
   function notifyHonors(id?: string, level?: number, season = false) {
-    if (!ui.node?.getChildByName?.("MedalEntry")) return;
+    if (!ui.node?.getChildByName?.("MoreMenu")?.getChildByName("MedalEntry")) return;
     if (id) medalIds.add(id);
     for (const t of PLAYER_TITLES) {
       if ((level && t.requiredLevel === level) || (id && t.achievementId === id) || (season && t.seasonCompliant))
@@ -404,12 +404,20 @@ function updateTaskNavBadge(ui: any) {
   badge.active = quests.some((q) => q.progress >= q.target && !q.claimed);
 }
 
+function updateMoreBadge(ui: any) {
+  const menu = ui.node?.getChildByName?.("MoreMenu");
+  const dot = ui.node?.getChildByName?.("MoreEntry")?.getChildByName("Badge");
+  if (dot) dot.active = ["DailySignInEntry","MedalEntry","TitleEntry"].some(name =>
+    menu?.getChildByName(name)?.getChildByName("Badge")?.active);
+}
+
 function updateDailySignInEntryState(ui: any) {
   const badge = ui.node
-    .getChildByName("DailySignInEntry")
+    .getChildByName("MoreMenu")?.getChildByName("DailySignInEntry")
     ?.getChildByName("Badge");
   if (!badge) return;
   badge.active = GameManager.getInstance().isDailySignInClaimable();
+  updateMoreBadge(ui);
 }
 
 function updateIdentityRows(ui: any, gm: GameManager) {
@@ -440,13 +448,14 @@ function updateAchievementEntryState(ui: any) {
     const art = ACHIEVEMENTS.find(a => a.id === gm.equippedMedalId)?.icon || "emptyMedal";
     if ((medal as any).__uiIconRequest !== art) ui.applyUiIcon(art, medal);
   }
-  const titles = ui.node?.getChildByName?.("TitleEntry")?.getChildByName("Badge");
+  const titles = ui.node?.getChildByName?.("MoreMenu")?.getChildByName("TitleEntry")?.getChildByName("Badge");
   if (titles) titles.active = PLAYER_TITLES.some(t => gm.isPlayerTitleUnlocked(t) && gm.claimedTitleIds.indexOf(t.id) < 0);
-  const medals = ui.node?.getChildByName?.("MedalEntry")?.getChildByName("Badge");
+  const medals = ui.node?.getChildByName?.("MoreMenu")?.getChildByName("MedalEntry")?.getChildByName("Badge");
   if (badge) badge.active = false;
   if (medals) medals.active = gm.achievements.some(
     (id) => gm.claimedAchievements.indexOf(id) < 0,
   );
+  updateMoreBadge(ui);
 }
 
 export function updateCraftProgressViews(ui: any) {

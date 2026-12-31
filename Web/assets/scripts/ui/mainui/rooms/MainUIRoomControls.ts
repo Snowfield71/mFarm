@@ -413,20 +413,19 @@ export function createFlowerHouseSeedShelf(ui: any, dialog: Node) {
   viewport.addComponent(Mask);
   shelf.addChild(viewport);
   const cardWidth = 62;
-  const gap = 7;
+  const gap = 278 / 4 - cardWidth;
   const occupiedWidth = items.length * cardWidth + Math.max(0, items.length - 1) * gap;
-  const contentWidth = Math.max(278, occupiedWidth);
+  const contentWidth = Math.max(278, occupiedWidth + gap);
   const content = new Node("FlowerHouseSeedContent");
   content.addComponent(UITransform).setContentSize(contentWidth, 98);
+  content.setPosition((contentWidth - 278) / 2, 0);
   viewport.addChild(content);
   const scroll = viewport.addComponent(ScrollView);
   scroll.content = content;
   scroll.horizontal = true;
   scroll.vertical = false;
 
-  // Centre the visible card group, not the padded scroll content. With four
-  // cards the group is 269px wide inside a 278px viewport; using contentWidth
-  // here leaves it visibly 4.5px left of the reserved panel centre.
+  // Centre short rows and leave half a gap at either end of a scrollable row.
   const startX = -occupiedWidth / 2 + cardWidth / 2;
   items.forEach((item, index) => {
     const selected = ui.flowerHouseSelectedFlowerId === item.id;

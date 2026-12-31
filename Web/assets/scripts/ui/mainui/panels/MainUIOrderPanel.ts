@@ -1,19 +1,22 @@
-import { Button, Color, Label, Node, UITransform, Vec3, tween, view } from "cc";
+import { quantityColor, goldPriceColor } from "../shared/QuantityColor";
+import { sources } from "../../../core/FarmBusiness";
+import { mountMeals, visitPastureSource } from "./MainUIBusiness";
+import { Button, Color, Label, Node, UIOpacity, UITransform, Vec3, Tween, tween, view } from "cc";
 import { Design } from "../../../config/GameConfig";
 import { getPlantableCrops } from "../../../config/ItemConfig";
 import { getAllRecipes } from "../../../config/RecipeConfig";
 import { GameManager, ORDER_CHANGE_COST } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
-import { fillRect } from "../../utils/UIDraw";
+import { fillRect, fillRoundRect, strokeRoundRect } from "../../utils/UIDraw";
 import { animateRewardsToInventory } from "../shared/MainUIRewardAnimation";
 import { setTextButtonLabel, setTextButtonVisual } from "../../utils/UIWidgetFactory";
-import { clearCatalogPanelChrome, createCatalogCloseHitArea, drawCommonPanelBackground, drawRibbonTitle } from "./MainUICatalogPanel";
+import { CATALOG_BACKGROUND_IMAGE_WIDTH, setupCategoryTabVisual, bindCategoryTabPressFeedback, clearCatalogPanelChrome, createCatalogCloseHitArea, drawCommonPanelBackground, drawRibbonTitle } from "./MainUICatalogPanel";
 
-const updates = new WeakMap<Node, () => void>();
-const papers = ["orderRed", "orderYellow", "orderBlue", "orderGreen"];
-const customers = ["orderRabbit", "orderCow", "orderHen", "orderSheep"];
+const ORDER_WIDTH = 318;
+const updates = new WeakMap<Node, (reopen?: boolean) => void>();
 type Order = ReturnType<GameManager["getFarmOrders"]>[number];
 type Payment = keyof typeof ORDER_CHANGE_COST;
+const bookmarkInk = new Color(161, 56, 33);
 const brown = new Color(90, 45, 18);
 
 function piece(parent: Node, name: string, x: number, y: number, w: number, h: number) {
@@ -48,7 +51,8 @@ function confirmChange(ui: any, order: Order, pay: (currency: Payment) => void) 
   const icon = ui.createItemIcon(order.itemId, 52, true);
   icon.setPosition(-71, 25);
   box.addChild(icon);
-  box.addChild(ui.makeLabel(`${ui.itemName(order.itemId)} ×${order.count}`, 16, brown, true, 36, 25, 157, 28));
+  box.addChild(ui.makeLabel(ui.itemName(order.itemId), 16, brown, true, 12, 25, 109, 28));
+  box.addChild(ui.makeLabel(`×${order.count}`, 16, quantityColor(), true, 91, 25, 46, 28));
   box.addChild(ui.makeLabel("仅更换这一单", 13, brown, true, 0, -17, 200, 20));
   for (const currency of ["gold", "diamond"] as const) {
     const gold = currency === "gold";
@@ -65,28 +69,59 @@ function confirmChange(ui: any, order: Order, pay: (currency: Payment) => void) 
 function makeTicket(ui: any, panel: Node, body: Node, index: number) {
   const gm = GameManager.getInstance();
   const inv = InventorySystem.getInstance();
-  // Fit the 2×2 grid inside the cork (board-local y: 183 to -201).
-  const width = 132, height = 180, gapX = 8, gapY = 10;
-  const x = (index % 2 ? 1 : -1) * (width + gapX) / 2;
-  const y = -9 + (index < 2 ? 1 : -1) * (height + gapY) / 2;
-  const card = piece(body, "Ticket" + index, x, y, width, height);
-  ui.applyUiIcon(papers[index], card);
+  const width = ORDER_WIDTH, height = 78;
+  const card = piece(body, "Ticket" + index, 0, 78 - index * 86, width, height);
+  fillRoundRect(card, width, height, 14, new Color(255,250,227));
+  strokeRoundRect(card, width, height, 14, new Color(202,137,80), 1.5);
+  const focus = piece(card,"TrackedOutline",0,0,width,height);
+  fillRoundRect(focus,width,height,14,new Color(255,235,207));
+  strokeRoundRect(focus,width,height,14,new Color(203,79,44),3);
   const face = piece(card, "Front", 0, 0, width, height);
-  ui.applyUiIcon(customers[index], piece(face, "Customer", -40, 49, 34, 34));
-  const swap = piece(face, "Swap", 40, 49, 34, 34);
-  ui.applyUiIcon("orderSwap", swap);
-  const product = piece(face, "Product", 0, 20, 54, 54);
-  const name = ui.makeLabel("", 15, brown, true, -17, -16, 76, 20);
-  const amount = ui.makeLabel("", 16, brown, true, 40, -16, 36, 20);
-  face.addChild(name);
-  face.addChild(amount);
-  const coin = piece(face, "Coin", -23, -36, 19, 19);
+  const swap = piece(face, "Swap", 20, -15, 36, 36);
+  ui.applyUiIcon("orderSwap", piece(swap,"SwapIcon",0,0,25,25));
+  fillRoundRect(piece(face,"ProductPaper",-120,0,60,60),60,60,12,new Color(249,232,185));
+  const product = piece(face, "Product", -120, 0, 60, 60);
+  const marker=piece(face,"TrackedBookmark",-142,23,22,30);
+  ui.applyUiIcon("orderBookmark",marker);
+  const paperFade = focus.addComponent(UIOpacity);
+  const bookmarkFade = marker.addComponent(UIOpacity);
+  function showBookmark(on:boolean, animate:boolean) {
+    const scale = on ? 1 : .65;
+    Tween.stopAllByTarget(marker);
+    for(const fade of [paperFade,bookmarkFade]){
+      Tween.stopAllByTarget(fade);
+      const opacity = on ? 255 : 0;
+      if(!animate){
+        fade.node.active = on;
+        fade.opacity = opacity;
+        continue;
+      }
+      fade.node.active = true;
+      tween(fade).bindNodeState(true)
+        .to(on ? .18 : .14,{opacity},{easing:"sineInOut"})
+        .call(()=>{fade.node.active=on}).start();
+    }
+    if(!animate) marker.setScale(scale,scale,1);
+    else tween(marker).bindNodeState(true)
+      .to(on ? .23 : .13,{scale:new Vec3(scale,scale,1)},{easing:on?"backOut":"quadIn"}).start();
+  }
+  const name = ui.makeLabel("", 15, brown, true, -44, 15, 80, 20);
+  const amount = ui.makeLabel("", 14, brown, true, 21, 15, 48, 20);
+  for (const node of [name,amount]) {
+    const label = node.getComponent(Label)!;
+    label.enableWrapText = false;
+    label.overflow = Label.Overflow.SHRINK;
+    node.getComponent(UITransform)!.setContentSize(node===name ? 80 : 48,20);
+    face.addChild(node);
+  }
+  const coin = piece(face, "Coin", -72, -15, 20, 20);
   ui.applyUiIcon("gold", coin);
-  const reward = ui.makeLabel("", 17, brown, true, 14, -36, 56, 20);
+  const reward = ui.makeLabel("", 15, goldPriceColor(), true, -35, -15, 52, 20);
   face.addChild(reward);
-  const action = piece(face, "Action", 0, -62, 104, 34);
+  const action = piece(face, "Action", 101, 0, 98, 40);
   let current: Order | undefined;
   let busy = false;
+  let lastTracked: boolean | undefined;
   let lastStock = -1;
   let lastReady: boolean | undefined;
   let lockedUntil = 0;
@@ -99,10 +134,17 @@ function makeTicket(ui: any, panel: Node, body: Node, index: number) {
       lastReady = undefined;
       product.destroyAllChildren();
       product.addChild(ui.createItemIcon(order.itemId, 54, true));
+      lastTracked = undefined;
+      reward.getComponent(Label)!.string = String(order.gold);
+    }
+    const tracked = gm.trackedOrder?.id === order.id;
+    if (lastTracked !== tracked) {
+      showBookmark(tracked, lastTracked !== undefined);
+      lastTracked = tracked;
       const label = name.getComponent(Label)!;
       label.string = ui.itemName(order.itemId);
       label.fontSize = Math.min(16, Math.floor(75 / label.string.length));
-      reward.getComponent(Label)!.string = String(order.gold);
+      label.color = tracked ? bookmarkInk : brown;
     }
     const owned = inv.getItemCount(order.itemId);
     const stock = Math.min(owned, order.count);
@@ -115,8 +157,8 @@ function makeTicket(ui: any, panel: Node, body: Node, index: number) {
     if (lastReady !== ready) {
       lastReady = ready;
       const craftable = getAllRecipes().some(r => r.product.itemId === order.itemId);
-      const title = ready ? "交付" : craftable ? "去制作" : order.itemId === "egg" ? "去牧场" : "去种植";
-      setTextButtonVisual(ui, action, ready ? "confirm" : "amber", title, 104, 34, 16);
+      const title = ready ? "交付" : craftable ? "去制作" : sources[order.itemId] ? "去牧场" : "去种植";
+      setTextButtonVisual(ui, action, ready ? "confirm" : "amber", title, 98, 40, 15);
     }
   }
 
@@ -149,6 +191,15 @@ function makeTicket(ui: any, panel: Node, body: Node, index: number) {
           }).start();
       }).start();
   }
+  function track(toggle: boolean) {
+    if (!current || busy || !panel.active || ui.dialogRoot.active) return;
+    const cancel = gm.trackedOrder?.id === current.id;
+    if (!toggle && gm.trackedOrder) return;
+    if (!gm.trackOrder(cancel ? 0 : current.id)) return;
+    refreshOrderPanel(ui);
+    if (toggle) ui.toast(cancel ? "已取消标记" : "已标记" + ui.itemName(current.itemId));
+  }
+  product.addComponent(Button).node.on(Node.EventType.TOUCH_END, () => track(true));
   swap.addComponent(Button).node.on(Node.EventType.TOUCH_END, () => {
     if (!current || busy || !panel.active || ui.dialogRoot.active || Date.now() < lockedUntil) return;
     const order = current;
@@ -163,12 +214,9 @@ function makeTicket(ui: any, panel: Node, body: Node, index: number) {
     lockedUntil = Date.now() + 320;
     const order = current;
     if (inv.getItemCount(order.itemId) < order.count) {
-      if (order.itemId === "egg") {
-        ui.closePanelWithAnimation(panel);
-        ui.scheduleOnce(() => {
-          if (ui.activeWorld !== "pasture") ui.switchWorld("pasture");
-          ui.toast("到鸡舍收蛋，没建鸡舍可去商城购买");
-        }, 0.14);
+      track(false);
+      if (sources[order.itemId]) {
+        visitPastureSource(ui, order.itemId);
         return;
       }
       const recipe = getAllRecipes().find(r => r.product.itemId === order.itemId);
@@ -177,7 +225,8 @@ function makeTicket(ui: any, panel: Node, body: Node, index: number) {
         ui.showPanel("craft");
       } else {
         const seed = getPlantableCrops().find(s => s.cropId === order.itemId);
-        if (seed && inv.getItemCount(seed.id) > 0) {
+        if (!seed) return ui.toast("暂时无法获取" + ui.itemName(order.itemId));
+        if (inv.getItemCount(seed.id) > 0) {
           ui.closePanelWithAnimation(panel);
           ui.scheduleOnce(() => {
             if (ui.activeWorld !== "farm") ui.switchWorld("farm");
@@ -187,19 +236,24 @@ function makeTicket(ui: any, panel: Node, body: Node, index: number) {
         }
         ui.nextShopCategory = "seeds";
         ui.showPanel("shop");
-        ui.toast("购买" + ui.itemName(order.itemId) + "种子后到农田种植");
+        ui.toast("购买" + seed.name + "后到农田种植");
       }
       return;
     }
     // Inventory listeners run synchronously during settlement. Keep this ticket
     // on its old contents until it has folded away, even if another order changes.
     busy = true;
+    const bonus = gm.starterOrderExp;
     const paid = gm.completeFarmOrder(order.id);
     if (!paid) {
       busy = false;
       sync(gm.getFarmOrders()[index]);
       ui.toast("请重新确认库存");
       return;
+    }
+    if (bonus) {
+      refreshOrderPanel(ui);
+      ui.toast("今日首单，经验 +" + bonus);
     }
     setTextButtonLabel(action, "已交付");
     const flat = new Vec3(1, 1, 1);
@@ -238,7 +292,7 @@ export function refreshOrderPanel(ui: any) {
 export function renderOrderPanel(ui: any) {
   const panel: Node = ui.panels.orders;
   if (updates.has(panel) && panel.getChildByName("Body")?.isValid) {
-    refreshOrderPanel(ui);
+    updates.get(panel)?.(true);
     return;
   }
   const body: Node = ui.clearPanelBody(panel);
@@ -248,18 +302,69 @@ export function renderOrderPanel(ui: any) {
   body.getComponent(UITransform)!.setContentSize(Design.WIDTH, 540);
   body.setPosition(0, 0);
   drawCommonPanelBackground(ui, body);
-  // The footer leaves start at y=-239. Keep the ticket flip local to each card.
-  const boardTop = 196;
-  const boardBottom = -230;
-  const scale = (boardTop - boardBottom) / 464;
-  const board = piece(body, "OrderBoard", 0, (boardTop + boardBottom) / 2, 360 * 732 / 672, 464);
-  board.setScale(scale, scale, 1);
-  ui.applyUiIcon("orderBoard", board);
   drawRibbonTitle(ui, body, "农场订单");
   createCatalogCloseHitArea(ui, panel, body);
-  const tickets = papers.map((_, i) => makeTicket(ui, panel, board, i));
-  updates.set(panel, () => {
-    const orders = GameManager.getInstance().getFarmOrders();
+  const board = piece(body, "OrderBoard", 0, 0, ORDER_WIDTH, 462);
+  const meals = piece(body, "MealPage", 0, -55, ORDER_WIDTH, 346);
+  fillRoundRect(meals,ORDER_WIDTH,346,14,new Color(255,250,227));
+  strokeRoundRect(meals,ORDER_WIDTH,346,14,new Color(202,137,80),1.5);
+  const art = piece(body,"OrderCategoryTabs",0,155,CATALOG_BACKGROUND_IMAGE_WIDTH,60);
+  let selected = -1;
+  let drawMeals: (()=>void) | undefined;
+  function select(index:number) {
+    if (index === selected || (selected >= 0 && ui.dialogRoot.active)) return;
+    selected = index;
+    board.active = index === 0;
+    meals.active = index === 1;
+    ui.applyUiIcon(index ? "orderTabsMeal" : "orderTabsSingle", art);
+    tabs.forEach(({icon,label}, i) => setupCategoryTabVisual(icon,label,i===index));
+    if (index) {
+      if (!drawMeals) drawMeals = mountMeals(ui, meals, () => select(0), () => refreshOrderPanel(ui));
+      drawMeals();
+    }
+  }
+  const tabs = [0,1].map(i => {
+    const tab = piece(art, i ? "MealOrders" : "SingleOrders", (i ? 1 : -1) * Design.WIDTH / 4, 0, Design.WIDTH / 2 - 4, 48);
+    const icon = piece(tab, "Icon", -39, 0, 32, 32);
+    ui.applyUiIcon(i ? "meal_breakfast" : "navOrder", icon);
+    const label = ui.makeLabel(i ? "套餐订单" : "单品订单", 15, brown, true, 16, 0, 74, 23);
+    tab.addChild(label);
+    bindCategoryTabPressFeedback(tab, icon, label, () => i === selected);
+    tab.addComponent(Button).node.on(Node.EventType.TOUCH_END, () => select(i));
+    return {icon,label};
+  });
+  select(0);
+  const bonusHint = ui.makeLabel("", 13, brown, true, 0, -238, 236, 22);
+  board.addChild(bonusHint);
+  const hintFade = bonusHint.addComponent(UIOpacity);
+  let latestHint: string | undefined;
+  const tickets = [0,1,2,3].map(i => makeTicket(ui, panel, board, i));
+  updates.set(panel, (reopen) => {
+    if (reopen && meals.active) drawMeals?.();
+    const gm = GameManager.getInstance();
+    const orders = gm.getFarmOrders();
+    const bonus = gm.starterOrderExp;
+    const tracked=gm.trackedOrder;
+    const missing=tracked ? tracked.count-InventorySystem.getInstance().getItemCount(tracked.itemId) : 0;
+    const hint = tracked ? ui.itemName(tracked.itemId)+(missing>0?"  还缺 "+missing:"  可交付")+"    再点取消" : bonus ? "点商品标记  首单经验+" + bonus : "点商品标记，再点取消";
+    if(latestHint !== hint || reopen){
+      const instant = latestHint === undefined || reopen || !board.active;
+      latestHint = hint;
+      const apply = () => {
+        const label = bonusHint.getComponent(Label)!;
+        label.color = tracked ? bookmarkInk : brown;
+        label.string = hint;
+      };
+      Tween.stopAllByTarget(hintFade);
+      if(instant){
+        apply();
+        hintFade.opacity = 255;
+      } else {
+        tween(hintFade).bindNodeState(true)
+          .to(.08,{opacity:0}).call(apply)
+          .to(.14,{opacity:255},{easing:"sineOut"}).start();
+      }
+    }
     tickets.forEach((sync, i) => sync(orders[i]));
   });
   refreshOrderPanel(ui);

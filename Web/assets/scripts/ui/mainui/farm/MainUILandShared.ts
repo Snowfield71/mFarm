@@ -17,6 +17,7 @@ import {
   view,
 } from "cc";
 import { Design, GameValues } from "../../../config/GameConfig";
+import { EventManager } from "../../../core/EventManager";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
 import { LandBlock, LandSystem } from "../../../systems/LandSystem";
@@ -29,7 +30,6 @@ import {
 } from "../../../config/ItemConfig";
 import {
   bindTaskStylePressFeedback,
-  drawTaskStyleCloseGlyph,
   fillRect,
   fillRoundRect,
   strokeRoundRect,
@@ -58,7 +58,8 @@ export const FARM_BUILDING_DIALOG_HEIGHT = 602;
 // Coordinates from the upper-left of every 752 x 1359 room image.
 export const FARM_BUILDING_INTERIOR_CHROME = {
   title: { x: 376, y: 90 },
-  close: { x: 660, y: 114 },
+  flower: { x: 104, y: 123 },
+  close: { x: 648, y: 123 },
 } as const;
 
 export const FARM_BUILDING_BOTTOM_PANEL_CENTER_SOURCE_Y = 1180;
@@ -89,9 +90,13 @@ export const FARM_BUILDING_DIALOG_CLOSE = {
 
 /** Anchor all room titles at the measured centre of the blank plaque. */
 export function createFarmBuildingRoomTitle(
-  ui: { makeLabel(text: string, size: number, color: Color, bold: boolean, x: number, y: number, w: number, h: number): Node },
+  ui: {
+    makeLabel(text: string, size: number, color: Color, bold: boolean, x: number, y: number, w: number, h: number): Node;
+    applyUiIcon(name: string, node: Node): void;
+  },
   name: string,
   text: string,
+  level = 1,
 ): Node {
   const root = new Node(name);
   root.addComponent(UITransform).setContentSize(226, 48);
@@ -105,7 +110,84 @@ export function createFarmBuildingRoomTitle(
   outline.color = new Color(255, 246, 225, 255);
   outline.width = 4;
   root.addChild(face);
+  // The same fixed hit area works for the basic and wheat-trimmed flowers.
+  const flower = new Node("FacilityFlower");
+  const anchor = FARM_BUILDING_INTERIOR_CHROME.flower;
+  flower.addComponent(UITransform).setContentSize(76, 76);
+  flower.setPosition(interiorSourceXToDialog(anchor.x) - FARM_BUILDING_DIALOG_TITLE_X,
+    interiorSourceYToDialog(anchor.y) - FARM_BUILDING_DIALOG_TITLE_Y);
+  root.addChild(flower);
+  const art = new Node("Petals");
+  const size = art.addComponent(UITransform);
+  flower.addChild(art);
+  const paint = (lv: number) => {
+    const max = lv === 5;
+    size.setContentSize(max ? 105 : 82, 81);
+    art.setPosition(max ? 3 : 0, 0);
+    ui.applyUiIcon("facilityLevel" + lv, art);
+    const existing = flower.getChildByName("GoldTrim");
+    if (existing) existing.active = max;
+    if (max && !existing) {
+      const trim = new Node("GoldTrim");
+      flower.addChild(trim);
+      // Trace the inner highlight of the existing U-shaped border in room coordinates.
+      trim.setPosition(-interiorSourceXToDialog(anchor.x), -interiorSourceYToDialog(anchor.y));
+      const edge = trim.addComponent(Graphics);
+      edge.lineWidth = 2;
+      edge.strokeColor = new Color(255, 250, 152);
+      edge.moveTo(-158, 207);
+      edge.lineTo(-158, -269);
+      edge.quadraticCurveTo(-158, -289, -138, -289);
+      edge.lineTo(138, -289);
+      edge.quadraticCurveTo(158, -289, 158, -269);
+      edge.lineTo(158, 207);
+      edge.stroke();
+      for (const [x, y, side, delay] of [[-151, 276, 12, 0], [-84, 281, 15, 0.7],
+        [-81, 224, 10, 1.4], [-153, -283, 15, 1.9], [153, -283, 15, 0.4]]) {
+        const star = new Node("Glint");
+        star.addComponent(UITransform).setContentSize(side, side);
+        star.setPosition(x, y);
+        trim.addChild(star);
+        ui.applyUiIcon("facilityTwinkle", star);
+        star.setScale(0, 0, 1);
+        tween(star).delay(delay).then(tween<Node>()
+          .to(0.35, { scale: new Vec3(1, 1, 1) })
+          .to(0.5, { scale: new Vec3(0, 0, 1) }).delay(1.65).union().repeatForever()).start();
+      }
+    }
+  };
+  root.on("facility-level",paint);
+  paint(level);
   return root;
+}
+
+// Animate the petals alone: the hit box, title and max-level trim stay registered.
+export function bindUpgradeHint(plaque: Node, eligible: () => boolean) {
+  const art=plaque.getChildByName("FacilityFlower")!.getChildByName("Petals")!;
+  const bus=EventManager.getInstance();
+  const events=["inventoryChanged","goldChanged","levelUp","pastureChanged"];
+  let playing=false;
+  const update=()=>{
+    const ready=eligible();
+    if(ready===playing)return;
+    playing=ready;
+    Tween.stopAllByTarget(art);
+    art.setPosition(art.position.x,0);
+    art.setScale(1,1,1);
+    if(!ready)return;
+    tween(art).bindNodeState(true).repeatForever(tween<Node>()
+      .delay(.65)
+      .to(.10,{scale:new Vec3(1.04,.94,1)})
+      .to(.16,{position:new Vec3(0,5,0),scale:new Vec3(1.06,1.09,1)},{easing:"quadOut"})
+      .to(.19,{position:new Vec3(0,0,0),scale:Vec3.ONE},{easing:"backOut"})
+      .delay(1.45)).start();
+  };
+  for(const event of events)bus.on(event,update);
+  plaque.on("facility-level",update);
+  plaque.once(Node.EventType.NODE_DESTROYED,()=>{
+    for(const event of events)bus.off(event,update);
+  });
+  update();
 }
 
 export const FARM_BUILDING_DIALOG_BOTTOM_PANEL_CENTER_Y = interiorSourceYToDialog(
@@ -119,7 +201,7 @@ export const FLOWERHOUSE_SEED_PANEL_CENTER_Y = interiorSourceYToDialog(1164);
 
 export const GREENHOUSE_SEED_PANEL_CENTER_Y = interiorSourceYToDialog(1179);
 
-export const FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE = 40;
+export const FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE = 76;
 
 export const FARM_BUILDING_DIALOG_X = 0;
 export const FARM_BUILDING_DIALOG_Y = 0;
@@ -134,16 +216,39 @@ export const FARM_BUILDING_CONTENT_WIDTH = 320;
 
 export const FARM_BUILDING_CONTENT_HEIGHT = 520;
 
-export function attachSceneCloseArt(close: Node) {
-  const art = new Node("SceneCloseArt");
-  art.addComponent(UITransform).setContentSize(26, 26);
-  // All rooms share the house flower. Lower the glyph 2 dialog pixels;
-  // the 40 px touch target stays at the shared (660, 114) anchor.
-  art.setPosition(interiorSourceXToDialog(656) - FARM_BUILDING_DIALOG_CLOSE.x,
-    interiorSourceYToDialog(116) - FARM_BUILDING_DIALOG_CLOSE.y - 2);
-  drawTaskStyleCloseGlyph(art.addComponent(Graphics));
-  close.addChild(art);
-  bindTaskStylePressFeedback(close, art);
+/** Animate the room itself, leaving the full-screen input blocker in place. */
+export function playRoomEntrance(dialog: Node, mask: Node) {
+  const face = dialog.getComponent(UIOpacity) || dialog.addComponent(UIOpacity);
+  const shade = mask.getComponent(UIOpacity) || mask.addComponent(UIOpacity);
+  stopRoomEntrance(dialog, mask);
+  face.opacity = shade.opacity = 0;
+  dialog.setPosition(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y - 18, 0);
+  dialog.setScale(0.91, 0.91, 1);
+  tween(shade).to(0.17, { opacity: 255 }, { easing: "quadOut" }).start();
+  tween(face).to(0.18, { opacity: 255 }, { easing: "quadOut" }).start();
+  tween(dialog)
+    .to(0.22, {
+      position: new Vec3(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, 0),
+      scale: new Vec3(1.012, 1.012, 1),
+    }, { easing: "cubicOut" })
+    .to(0.1, { scale: Vec3.ONE }, { easing: "sineInOut" })
+    .start();
+}
+
+export function stopRoomEntrance(dialog: Node, mask: Node | null) {
+  Tween.stopAllByTarget(dialog);
+  const face = dialog.getComponent(UIOpacity);
+  const shade = mask?.getComponent(UIOpacity);
+  if (face) Tween.stopAllByTarget(face);
+  if (shade) Tween.stopAllByTarget(shade);
+}
+
+export function attachSceneCloseArt(close: Node, ui: { applyUiIcon(name: string, node: Node, tint?: number): void }) {
+  const cross = new Node("SceneCloseCross");
+  cross.addComponent(UITransform).setContentSize(26, 26);
+  close.addChild(cross);
+  ui.applyUiIcon("roomCloseCross", cross);
+  bindTaskStylePressFeedback(close, cross, 0.78);
 }
 
 

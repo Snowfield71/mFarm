@@ -1,6 +1,6 @@
 # 工坊外观验收
 
-从项目根目录用 PowerShell 7 运行 scripts/pack-workshop-exteriors.ps1。保留现用图集的首格，另外六格来自 bakery-v2.png 、shops-v2.png 和 cottages.png。先核对 artifacts 下的 workshop-candidate.png 和 workshop-72.png，再发布到 Server/assets/textures/ui/farm/workshops/buildings.png。
+从项目根目录用 PowerShell 7 运行 scripts/pack-workshop-exteriors.ps1。保留现用图集的首格，另外六格来自 buildings/bakery-v2.png 、buildings/shops-v2.png 和 buildings/cottages.png。先核对 artifacts 下的 workshop-candidate.png 和 workshop-72.png，再发布到 Server/assets/textures/ui/farm/workshops/buildings/buildings.png。
 
 相机沿用正交右转 26°、俯视 18°、滚转 0°。每格 256 × 256，坐标从本格左上角计。下表为 256 图人工抽测的前沿端点和近似角度。圆体没有平直纵深墙脚，以门窗、圆台及遮挡关系与原风车同屏对照，门阶可见处另测右侧短边。未调整室内。
 

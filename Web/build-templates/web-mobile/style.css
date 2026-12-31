@@ -35,26 +35,7 @@ body {
 #GameDiv {
   position: relative;
   overflow: hidden;
-  background: #9edcf1 url("startup-loading.png") center / cover no-repeat;
-}
-
-#StartupLoadingArtwork {
-  position: absolute;
-  inset: 0;
-  /* Keep the direct image above WebGL's black clear frame. It is faded only
-     after the matching Cocos SpriteFrame has been painted. */
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  pointer-events: none;
-  opacity: 1;
-  transition: opacity 160ms linear;
-}
-
-#StartupLoadingArtwork.startup-loading-hidden {
-  opacity: 0;
+  background: #9edcf1;
 }
 
 #Cocos3dGameContainer {

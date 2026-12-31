@@ -1,8 +1,10 @@
-import { _decorator, Color, Component, EditBox, Node, NodePool, UIOpacity, Vec3 } from 'cc';
+import { tickConstruction } from "./utils/UIDraw";
+import { _decorator, BlockInputEvents, Graphics, UITransform, view, Color, Component, EditBox, Node, NodePool, UIOpacity, Vec3 } from 'cc';
 import { CraftSystem } from '../systems/CraftSystem';
 import { LandBlock, LandSystem } from '../systems/LandSystem';
 import { ItemCategory, ItemDef } from '../config/ItemConfig';
-import { RecipeDef } from '../config/RecipeConfig';
+import { RecipeDef, WORKSHOPS } from '../config/RecipeConfig';
+import { ImageCache } from '../utils/ImageCache';
 import type { PanelName } from './mainui/core/MainUITypes';
 import * as MainUIScene from './mainui/core/MainUIScene';
 import * as MainUILand from './mainui/farm/MainUILand';
@@ -104,16 +106,21 @@ export class MainUI extends Component {
 
     update(dt: number) {
         this.updateSeasonPresentation(dt);
+        tickConstruction(Date.now());
         this.progressRefreshTimer += dt;
         if (this.progressRefreshTimer < 0.16) return;
         this.progressRefreshTimer = 0;
         this.previewTools?.refresh();
         MainUIEvents.syncGameDay(this);
 
-        LandSystem.getInstance()
-            .getAllBlocks()
-            .filter(block => block.state === 'growing')
-            .forEach(block => this.updateGrowingProgress(block.id, block.progress));
+        // The tile array is indexed by slot, including locked slots.
+        if (this.activeWorld === 'farm') {
+            const land = LandSystem.getInstance();
+            for (let id = 0; id < this.landTiles.length; id++) {
+                const block = land.getBlock(id);
+                if (block?.state === 'growing') this.updateGrowingProgress(id, block.progress);
+            }
+        }
         this.updateGreenhouseDialogProgress();
         this.updateLivestockDialogProgress();
         this.updateProductionSceneDialog();
@@ -126,7 +133,91 @@ export class MainUI extends Component {
         this.refreshBoostEntries();
     }
 
+    private pendingRoom?: Node;
+    private warmGeneration = 0;
+
+    private roomKeys(room: string | number) {
+        const job = typeof room === "number"
+            ? CraftSystem.getInstance().jobs(room).find(j => j.progress < 100) : undefined;
+        return ImageCache.getInstance().roomIcons(room, !!job);
+    }
+
+    // Start only after the destination map is visible. Never enqueue the entire
+    // region at once or compete with an interactive room request.
+    private async warmRooms() {
+        const generation = ++this.warmGeneration;
+        const cache = ImageCache.getInstance();
+        const rooms: (string | number)[] = this.activeWorld === "workshop"
+            ? WORKSHOPS.filter(shop => CraftSystem.getInstance().workshopReady(shop.index)).map(shop => shop.index)
+            : this.activeWorld === "pasture"
+            ? LandSystem.getInstance().getBuildingSlots().filter(s => s.state === "occupied").map(s => s.buildingId || "")
+            : [];
+        const seen = new Set<string>();
+        for (const room of rooms) {
+            for (const name of this.roomKeys(room)) {
+                if (!this.isValid || this.worldSwitching || this.pendingRoom || generation !== this.warmGeneration) return;
+                if (seen.has(name)) continue;
+                seen.add(name);
+                if (!cache.getCachedUiIcon(name)) await cache.loadUiIcon(name, 12000, "background");
+            }
+        }
+    }
+
+    // Return synchronously on a warm hit. A cold entry leaves the current
+    // view and navigation stack untouched until every required source exists.
+    private deferRoom(room: string | number, enter: () => void): boolean {
+        if (this.pendingRoom) return true;
+        const cache = ImageCache.getInstance();
+        const keys = this.roomKeys(room);
+        if (keys.every(key => !!cache.getCachedUiIcon(key))) {
+            this.previewTools?.room(room, "已缓存", 0);
+            return false;
+        }
+        const began = Date.now();
+
+        const origin = this.activeWorld;
+        const mask = this.pendingRoom = new Node("RoomLoading");
+        const size = view.getVisibleSize();
+        mask.addComponent(UITransform).setContentSize(size.width, size.height);
+        mask.addComponent(BlockInputEvents);
+        this.node.addChild(mask);
+        const cancel = () => {
+            if (this.pendingRoom !== mask) return;
+            this.pendingRoom = undefined;
+            mask.active = false;
+            mask.destroy();
+        };
+        mask.on(Node.EventType.TOUCH_END, () => {
+            if (this.pendingRoom !== mask) return;
+            cancel();
+            this.previewTools?.room(room, "取消", Date.now()-began);
+        });
+        this.scheduleOnce(() => {
+            if (this.pendingRoom !== mask || !mask.isValid) return;
+            const g = mask.addComponent(Graphics);
+            g.fillColor = new Color(40, 28, 14, 135);
+            g.roundRect(-116, -21, 232, 42, 16);
+            g.fill();
+            mask.addChild(this.makeLabel("正在加载室内，轻触取消", 15, new Color(255, 250, 222), true, 0, 0, 220, 36));
+        }, 0.18);
+        void cache.prepareRoom(keys).catch(() => false).then(ready => {
+            if (!this.isValid || this.pendingRoom !== mask) return;
+            cancel();
+            if (this.activeWorld !== origin || this.worldSwitching) return;
+            if (!ready) {
+                this.previewTools?.room(room, "失败", Date.now()-began);
+                return this.toast("室内资源加载失败，请重新点击建筑");
+            }
+            const wait = Date.now()-began;
+            enter();
+            this.previewTools?.room(room, "加载", wait);
+        });
+        return true;
+    }
+
     onDestroy() {
+        this.warmGeneration++;
+        this.pendingRoom = undefined;
         this.previewTools?.dispose();
         MainUIScene.disposeSeasonalEffects(this);
     }
@@ -142,7 +233,7 @@ export class MainUI extends Component {
     private createLandArea() { return MainUIScene.createLandArea(this); }
     private createShovelEntry() { return MainUIScene.createShovelEntry(this); }
     private setShovelMode(active: boolean) { return MainUIScene.setShovelMode(this, active); }
-    private switchWorld(target?: 'farm' | 'pasture' | 'workshop') { return MainUIScene.switchWorld(this, target); }
+    private switchWorld(target?: 'farm' | 'pasture' | 'workshop', arrived?: () => void) { return MainUIScene.switchWorld(this, target, arrived); }
     private layoutLandArea() { return MainUIScene.layoutLandArea(this); }
     private getLandGridSize(): { width: number; height: number } { return MainUIScene.getLandGridSize(this); }
     private createBottomNav() { return MainUIScene.createBottomNav(this); }
@@ -217,7 +308,7 @@ export class MainUI extends Component {
     private applyEditBoxTextColor(editBox: EditBox, color: Color, placeholderColor: Color) {
         return MainUIDialogs.applyEditBoxTextColor(this, editBox, color, placeholderColor);
     }
-    private showDialog(title: string, message: string | (() => string), buttons: MainUIDialogs.DialogButtonOptions[], showMask = true, preserveExisting = false, compactButtons = false) {
+    private showDialog(title: string, message: MainUIDialogs.DialogMessage, buttons: MainUIDialogs.DialogButtonOptions[], showMask = true, preserveExisting = false, compactButtons = false) {
         return MainUIDialogs.showDialog(this, title, message, buttons, showMask, preserveExisting, compactButtons);
     }
     private showTitleDialog(category?: 'level' | 'achievement') {
@@ -235,7 +326,7 @@ export class MainUI extends Component {
         return createLabel(text, fontSize, color, bold, x, y, w, h);
     }
     private createItemIcon(itemId: string, size: number, trimTransparent = false): Node { return createItemIcon(itemId, size, trimTransparent); }
-    private applyUiIcon(name: string, node: Node) { applyUiIcon(name, node); }
+    private applyUiIcon(name: string, node: Node, tint?: number) { applyUiIcon(name, node, tint); }
     private itemName(itemId: string): string { return getItemDisplayName(itemId); }
     private recipeName(recipe: RecipeDef | undefined): string { return getRecipeDisplayName(recipe); }
     private categoryName(category: ItemCategory): string {

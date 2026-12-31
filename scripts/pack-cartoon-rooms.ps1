@@ -73,7 +73,7 @@ function room($i){
  return $b
 }
 $barn=room 0
-save $barn "$rooms/scene_barn"
+save $barn "$in/barn/scene_barn"
 $front=canvas 752 1359
 foreach($x in 33,460){put $front $barn $x 852 257 109 $x 852 257 109}
 $rear=canvas 752 1359;put $rear $barn 227 573 297 152 227 573 297 152
@@ -133,6 +133,8 @@ function paintBenches($panel,$kind){
  }
  $pen.Dispose()
 }
+. "$PSScriptRoot/room-header.ps1"
+$roomHeader=readpng "$src/room-header.png"
 $master=canvas 3008 2718
 $map=Get-Content "$src/../pasture_rooms_master.json" -Raw|ConvertFrom-Json
 $names='barn','chicken_coop','beehive','house','flowerhouse','greenhouse','warehouse','well'
@@ -170,12 +172,14 @@ foreach($i in 0..7){
   put $b $coil 264 512 168 106
  }
  if($i -in 4,5){paintBenches $b $names[$i]}
- save $b "$rooms/$name"
+ Set-RoomHeader $b $roomHeader
+ save $b "$in/$($names[$i])/$name"
  $pos=$map.frames."$name.png";copyCell $master $b $pos.x $pos.y
 
 
  if($i -eq 7){$well=$b}
 }
+$roomHeader.Dispose()
 $master.Save("$OutputDir/pasture_rooms_master.png",[Drawing.Imaging.ImageFormat]::Png)
 $states=readpng "$src/states.png"
 $egg=cut $states 890 886 266 328
@@ -315,7 +319,7 @@ clearbox $b 212 183 224 51
 put $b $bits 6 562 224 148 57 248 554 186
 put $b $bits 390 562 160 119 200 739 340 255
 furniture 236 562 140 94 664 1014 245 163
-save $b "$in/house_decor_sheet"
+save $b "$in/house/house_decor_sheet"
 
 # Keep the existing per-slot atlas rectangles and runtime touch bounds.
 $flowers=readpng "$src/planter-flowers.png"

@@ -1,3 +1,5 @@
+import { quantityColor } from "../shared/QuantityColor";
+import { mountFacility } from "../panels/MainUIBusiness";
 /** Extracted from MainUILand.ts; preserves the original gameplay behavior. */
 import {
   Button,
@@ -36,7 +38,7 @@ import { animateItemToInventory } from "../shared/MainUIRewardAnimation";
 import { barnPartnerName, mountBarnRoom, playBarnFeedFlight, refreshBarnRoom } from "./MainUIBarnRoom";
 import { getChickenMemberPreview, mountChickenRoom, playChickenMemberArrival, refreshChickenRoom } from "./MainUIChickenRoom";
 import { createFlowerOptionScroller, createSceneInteractionBadge, productionRatio, updateSceneInteractionBadge } from "./MainUIRoomControls";
-import { FARM_BUILDING_CHICKEN_ROW_Y, FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_OPTION_ROW_Y, LIVESTOCK_FEEDS, LIVESTOCK_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, isLivestockBuilding } from "../farm/MainUILandShared";
+import { FARM_BUILDING_CHICKEN_ROW_Y, FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_OPTION_ROW_Y, LIVESTOCK_FEEDS, LIVESTOCK_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, playRoomEntrance, stopRoomEntrance, isLivestockBuilding } from "../farm/MainUILandShared";
 
 
 
@@ -47,6 +49,7 @@ export function closeLivestockDialog(ui: any) {
   const dialogOpacity =
     dialog.getComponent(UIOpacity) || dialog.addComponent(UIOpacity);
   const mask = ui.dialogRoot.getChildByName("LivestockMask");
+  stopRoomEntrance(dialog, mask);
   const maskOpacity =
     mask?.getComponent(UIOpacity) || mask?.addComponent(UIOpacity);
   if (maskOpacity) {
@@ -79,20 +82,15 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
   const mask = new Node("LivestockMask");
   mask.addComponent(UITransform).setContentSize(Design.WIDTH, vs.height);
   fillRect(mask, Design.WIDTH, vs.height, new Color(42, 35, 25, 145));
-  const maskOpacity = mask.addComponent(UIOpacity);
-  maskOpacity.opacity = 0;
   mask
     .addComponent(Button)
     .node.on(Node.EventType.TOUCH_END, () => closeLivestockDialog(ui));
   ui.dialogRoot.addChild(mask);
-  tween(maskOpacity).to(0.16, { opacity: 255 }, { easing: "quadOut" }).start();
 
   const dialog = new Node("LivestockDialog");
   dialog.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
   // Keep the livestock scenes on the exact same modal Y axis as greenhouse.
   dialog.setPosition(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y);
-  const dialogOpacity = dialog.addComponent(UIOpacity);
-  dialogOpacity.opacity = 0;
   dialog
     .addComponent(Button)
     .node.on(Node.EventType.TOUCH_END, (event: any) =>
@@ -108,7 +106,7 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
     dialog.addChild(background);
   }
 
-  const titleRoot = createFarmBuildingRoomTitle(ui, "LivestockTitle", scene.title);
+  const titleRoot = createFarmBuildingRoomTitle(ui, "LivestockTitle", scene.title, GameManager.getInstance().facilityInfo(slot.buildingId)?.level);
   dialog.addChild(titleRoot);
 
   const close = new Node("LivestockClose");
@@ -119,9 +117,7 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
     );
   close.setPosition(FARM_BUILDING_DIALOG_CLOSE.x, FARM_BUILDING_DIALOG_CLOSE.y);
-  // The floral artwork stays clean; all livestock close symbols are rendered
-  // by code in the same position and style as the greenhouse close symbol.
-  attachSceneCloseArt(close);
+  attachSceneCloseArt(close, ui);
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
     closeLivestockDialog(ui);
@@ -154,13 +150,10 @@ export function openLivestockDialog(ui: any, buildingSlotId: number) {
   titleRoot.setSiblingIndex(dialog.children.length - 1);
   if (slot.buildingId === "barn" || slot.buildingId === "chickenCoop")
     mountContracts(ui,dialog,buildingSlotId,slot.buildingId === "chickenCoop");
+  mountFacility(ui,dialog.getChildByName("LivestockTitle")!,slot.buildingId);
   close.setSiblingIndex(dialog.children.length - 1);
 
-  dialog.setScale(new Vec3(0.88, 0.88, 1));
-  tween(dialog).to(0.18, { scale: Vec3.ONE }, { easing: "backOut" }).start();
-  tween(dialogOpacity)
-    .to(0.14, { opacity: 255 }, { easing: "quadOut" })
-    .start();
+  playRoomEntrance(dialog, mask);
 }
 
 
@@ -695,7 +688,7 @@ export function openChickenFeedDialog(
       ui.makeLabel(
         `x${inventory.getItemCount(feed.itemId)}`,
         8,
-        new Color(126, 75, 38),
+        quantityColor(),
         true,
         15,
         23,
@@ -754,7 +747,7 @@ export function requestLivestockSlotUnlock(
         return false;
       }
       if (land.unlockLivestockSlot(buildingSlotId, livestockSlotId, delayMs)) return true;
-      gm.addGold(cost);
+      gm.addGold(cost,"扩建");
       return false;
     };
     const dialog = ui.dialogRoot.getChildByName("LivestockDialog");

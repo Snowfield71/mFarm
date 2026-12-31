@@ -1,3 +1,5 @@
+import { quantityColor } from "../shared/QuantityColor";
+import { mountFacility } from "../panels/MainUIBusiness";
 /** Extracted from MainUILand.ts; preserves the original gameplay behavior. */
 import {
   Button,
@@ -42,7 +44,7 @@ import { playDemolitionAnimation } from "../farm/MainUILandActions";
 import { getCropVisualId, playPlantingVisualAnimation } from "../farm/MainUILandView";
 import { collectFlowerHouseSlot, flowerHouseGrowthIconKey } from "./MainUIProductionRooms";
 import { FLOWER_HOUSE_FLOWERS, drawGreenhouseSeedCountBand } from "./MainUIRoomControls";
-import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_SOURCE_HEIGHT, FARM_BUILDING_SOURCE_WIDTH, GREENHOUSE_SEED_PANEL_CENTER_Y, InteriorFillerScene, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, interiorSourceXToDialog, interiorSourceYToDialog } from "../farm/MainUILandShared";
+import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_SOURCE_HEIGHT, FARM_BUILDING_SOURCE_WIDTH, GREENHOUSE_SEED_PANEL_CENTER_Y, InteriorFillerScene, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, playRoomEntrance, stopRoomEntrance, interiorSourceXToDialog, interiorSourceYToDialog } from "../farm/MainUILandShared";
 
 
 
@@ -259,12 +261,12 @@ export function plantSelectedFlowerInPot(
   }
   const cost = land.getFlowerHousePlantCost(selected);
   const gm = GameManager.getInstance();
-  if (!gm.spendGold(cost)) {
+  if (!gm.spendGold(cost,"采购",selected,1)) {
     ui.toast(`金币不足，种植鲜花需要 ${cost} 金币`);
     return;
   }
   if (!land.plantFlowerHouseSlot(buildingSlotId, flowerSlotId, selected)) {
-    gm.addGold(cost);
+    gm.addGold(cost,"采购");
     ui.toast("花盆当前不可种植");
     return;
   }
@@ -565,7 +567,7 @@ export function handleFlowerHouseSlotUnlock(
           return;
         }
         if (!land.unlockFlowerHouseSlot(buildingSlotId, flowerSlotId)) {
-          gm.addGold(cost);
+          gm.addGold(cost,"扩建");
           ui.toast("请先解锁前一个花盆");
           return;
         }
@@ -592,6 +594,7 @@ export function closeGreenhouseDialog(ui: any) {
   const dialogOpacity =
     dialog.getComponent(UIOpacity) || dialog.addComponent(UIOpacity);
   const mask = ui.dialogRoot.getChildByName("GreenhouseMask");
+  stopRoomEntrance(dialog, mask);
   const maskOpacity =
     mask?.getComponent(UIOpacity) || mask?.addComponent(UIOpacity);
   if (maskOpacity)
@@ -629,19 +632,14 @@ export function openGreenhouseDialog(ui: any, buildingSlotId: number) {
   const mask = new Node("GreenhouseMask");
   mask.addComponent(UITransform).setContentSize(Design.WIDTH, vs.height);
   fillRect(mask, Design.WIDTH, vs.height, new Color(42, 35, 25, 145));
-  const maskOpacity = mask.addComponent(UIOpacity);
-  maskOpacity.opacity = 0;
   mask
     .addComponent(Button)
     .node.on(Node.EventType.TOUCH_END, () => closeGreenhouseDialog(ui));
   ui.dialogRoot.addChild(mask);
-  tween(maskOpacity).to(0.16, { opacity: 255 }, { easing: "quadOut" }).start();
 
   const dialog = new Node("GreenhouseDialog");
   dialog.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
   dialog.setPosition(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y);
-  const dialogOpacity = dialog.addComponent(UIOpacity);
-  dialogOpacity.opacity = 0;
   dialog
     .addComponent(Button)
     .node.on(Node.EventType.TOUCH_END, (event: any) =>
@@ -659,8 +657,9 @@ export function openGreenhouseDialog(ui: any, buildingSlotId: number) {
   createGreenhouseSeedStrip(ui, dialog, GREENHOUSE_SEED_PANEL_CENTER_Y);
 
 
-  const titleRoot = createFarmBuildingRoomTitle(ui, "GreenhouseTitle", "恒温温室");
+  const titleRoot = createFarmBuildingRoomTitle(ui, "GreenhouseTitle", "恒温温室", GameManager.getInstance().facilityInfo("fourSeasonGreenhouse")?.level);
   dialog.addChild(titleRoot);
+  mountFacility(ui,dialog.getChildByName("GreenhouseTitle")!,"fourSeasonGreenhouse");
 
   const close = new Node("GreenhouseClose");
   close
@@ -669,12 +668,11 @@ export function openGreenhouseDialog(ui: any, buildingSlotId: number) {
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
     );
-  // The background leaves the top-right flower center clean for this glyph.
   close.setPosition(
     FARM_BUILDING_DIALOG_CLOSE.x,
     FARM_BUILDING_DIALOG_CLOSE.y,
   );
-  attachSceneCloseArt(close);
+  attachSceneCloseArt(close, ui);
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
     closeGreenhouseDialog(ui);
@@ -690,11 +688,7 @@ export function openGreenhouseDialog(ui: any, buildingSlotId: number) {
   }
   titleRoot.setSiblingIndex(dialog.children.length - 1);
   close.setSiblingIndex(dialog.children.length - 1);
-  dialog.setScale(new Vec3(0.88, 0.88, 1));
-  tween(dialog).to(0.18, { scale: Vec3.ONE }, { easing: "backOut" }).start();
-  tween(dialogOpacity)
-    .to(0.14, { opacity: 255 }, { easing: "quadOut" })
-    .start();
+  playRoomEntrance(dialog, mask);
 }
 
 
@@ -910,11 +904,12 @@ export function createGreenhouseSeedStrip(ui: any, parent: Node, y: number) {
     return;
   }
   const cellW = 62;
-  const gap = 7;
+  const gap = 278 / 4 - cellW;
   const occupiedW = seeds.length * cellW + Math.max(0, seeds.length - 1) * gap;
-  const contentW = Math.max(278, occupiedW);
+  const contentW = Math.max(278, occupiedW + gap);
   const strip = new Node("GreenhouseSeedContent");
   strip.addComponent(UITransform).setContentSize(contentW, 98);
+  strip.setPosition((contentW - 278) / 2, 0);
   viewport.addChild(strip);
   // Match the flower-house strip: viewport padding must be symmetric when the
   // available seed cards do not fill the whole 278px reserved area.
@@ -953,7 +948,7 @@ export function createGreenhouseSeedStrip(ui: any, parent: Node, y: number) {
     const countLabel = ui.makeLabel(
       `x${InventorySystem.getInstance().getItemCount(seed.id)}`,
       8,
-      new Color(102, 60, 30),
+      quantityColor(),
       true,
       0,
       -34,
@@ -1106,7 +1101,7 @@ export function handleGreenhouseSlotUnlock(ui: any, slotId: number) {
             return;
           }
           if (!land.unlockGreenhouseSlot(slotId)) {
-            gm.addGold(cost);
+            gm.addGold(cost,"扩建");
             ui.toast("请先解锁前一个花盆");
             return;
           }

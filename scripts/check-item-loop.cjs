@@ -22,9 +22,11 @@ const { ITEM_DB: items } = load('config/ItemConfig');
 const { getAllRecipes, buildDeliveryOffers } = load('config/RecipeConfig');
 load('config/TaskConfig');
 const { InventorySystem } = load('systems/InventorySystem');
+const business = load('core/FarmBusiness');
 const { GameManager } = load('core/GameManager');
 const inv = InventorySystem.instance = new InventorySystem();
 const gm = Object.assign(Object.create(GameManager.prototype), {
+  business: business.newBusiness(),
   gold: 0, playerLevel: 99, taskProgress: {}, claimedTasks: [], requestSave() {}, goldBoostCharges: 1,
 });
 const offers = buildDeliveryOffers(items);
@@ -33,7 +35,9 @@ GameManager.getInstance = () => gm;
 class Node {
   constructor(name){ this.name=name;this.children=[];this.active=true;this.isValid=true; }
   getChildByName(name){return this.children.find(n=>n.name===name)}
-  addChild(n){this.children.push(n)}
+  addChild(n){this.children.push(n);n.parent=this}
+  removeFromParent(){this.parent.children=this.parent.children.filter(n=>n!==this)}
+  destroy(){this.isValid=false}
   removeAllChildren(){this.children=[]}
   destroyAllChildren(){this.children=[]}
   get worldPosition(){return {clone:()=>this.name}}
@@ -45,21 +49,30 @@ class Node {
   on(key,fn){this[key]=fn}
 }
 Node.EventType={TOUCH_END:'tap'};
-const steps=[];
+const steps=[], effects=new Map();
+const finishEffects=()=>{for(const actions of effects.values())for(const f of actions)f();effects.clear()};
 function tween(node) {
-  return {delay(){return this},to(seconds,props){steps.push(()=>Object.assign(node,props));return this},
-    call(cb){steps.push(cb);return this},start(){}};
+  let queue=steps;
+  return {bindNodeState(){queue=[];effects.set(node,queue);return this},delay(){return this},
+    to(seconds,props){queue.push(()=>Object.assign(node,props));return this},
+    call(cb){queue.push(cb);return this},start(){}};
 }
-Object.assign(modules.cc,{Node,Color:class{},tween,Vec3:class{constructor(x,y,z){Object.assign(this,{x,y,z})}},
+Object.assign(modules.cc,{Node,Color:class{},tween,Tween:{stopAllByTarget:n=>effects.delete(n)},UIOpacity:class{},Vec3:class{constructor(x,y,z){Object.assign(this,{x,y,z})}},
   view:{getVisibleSize:()=>({height:780})}});
 modules.GameConfig.Design={WIDTH:336};
-modules.MainUICatalogPanel={clearCatalogPanelChrome(){},createCatalogCloseHitArea(){},drawCommonPanelBackground(){},drawRibbonTitle(){}};
+modules.cc.Label={Overflow:{SHRINK:2}};
+let mealsRendered=0;
+let pastureSlots=[];
+modules.LandSystem={LandSystem:{getInstance:()=>({getBuildingSlots:()=>pastureSlots,getBeehiveBottle:id=>({ready:id===22}),getBuildingProduction:()=>null})}};
+modules.MainUIBusiness={...load('ui/mainui/panels/MainUIBusiness'),mountMeals:()=>()=>{mealsRendered++}};
+modules.MainUICatalogPanel={CATALOG_BACKGROUND_IMAGE_WIDTH:346,setupCategoryTabVisual(){},bindCategoryTabPressFeedback(){},clearCatalogPanelChrome(){},createCatalogCloseHitArea(){},drawCommonPanelBackground(){},drawRibbonTitle(){}};
 modules.UIDraw={fillRect(){},fillRoundRect(){},strokeRoundRect(){},setImageProgress(n,w,h,ratio){n.ratio=ratio}};
 const flights=[];
 modules.MainUIRewardAnimation={animateRewardsToInventory(ui,rewards,origin){
   flights.push({rewards,origin});return true;
 }};
 modules.UIWidgetFactory={setTextButtonLabel(n,text){n.text=text},setTextButtonVisual(ui,n,skin,text){n.text=text}};
+load('ui/mainui/shared/QuantityColor');
 const orders=load('ui/mainui/panels/MainUIOrderPanel');
 const inventoryPanel={};
 const panel=new Node('orders');
@@ -74,28 +87,58 @@ inv.slots=[{itemId:'bread',count:2},{itemId:'bread',count:1},{itemId:'cake',coun
 orders.renderOrderPanel(ui);
 const body=panel.getChildByName('Body');
 const board=body.getChildByName('OrderBoard');
-assert.equal(board.scale.x,board.scale.y);
-assert.equal(board.y+board.h*board.scale.y/2,196);
-assert.ok(board.y-board.h*board.scale.y/2>=-230);
+const tabs=body.getChildByName('OrderCategoryTabs');
+const mealPage=body.getChildByName('MealPage');
+assert(board.active&&!mealPage.active);
+assert.equal(tabs.w,modules.GameConfig.Design.WIDTH+10);
+assert.equal(board.w,mealPage.w);
+const mealTab=tabs.getChildByName('MealOrders');
+mealTab.tap();
+assert(!board.active&&mealPage.active&&!ui.dialogRoot.active);
+assert.equal(mealsRendered,1);
+orders.renderOrderPanel(ui);assert.equal(mealsRendered,2);
+tabs.getChildByName('SingleOrders').tap();
+assert.equal(tabs.getChildByName('MealOrders'),mealTab);
+assert(board.active&&!mealPage.active);
 const front=i=>board.getChildByName('Ticket'+i).getChildByName('Front');
 const item=i=>front(i).getChildByName('Product').children[0];
 const cards=[0,1,2,3].map(i=>board.getChildByName('Ticket'+i));
 cards.forEach((card,i)=>{
-  assert.ok(Math.abs(card.x)+card.w/2<=136);
-  assert.ok(card.y+card.h/2<=176 && card.y-card.h/2>=-194);
-  for(const key of ['Customer','Swap','Product','Coin','Action']){
+  assert.ok(Math.abs(card.x)+card.w/2<=164);
+  assert.ok(card.y+card.h/2<tabs.y-tabs.h/2 && card.y-card.h/2>=-224);
+  for(const key of ['Swap','Product','Coin','Action']){
     const child=front(i).getChildByName(key);
     assert.ok(Math.abs(child.x)+child.w/2<=card.w/2-5,key);
-    assert.ok(child.y+child.h/2<=card.h/2-20 && child.y-child.h/2>=-card.h/2+10,key);
+    assert.ok(Math.abs(child.y)+child.h/2<=card.h/2-4,key);
   }
+  if(i) assert.equal(cards[i-1].y-card.y-card.h,8);
 });
-assert.equal(cards[0].y-cards[2].y-cards[0].h,10);
-assert.equal(cards[1].x-cards[0].x-cards[0].w,8);
 const dialog=()=>ui.dialogRoot.getChildByName('OrderChangeDialog');
 const initial=gm.getFarmOrders();
 assert.equal(initial.length,4);
 assert.equal(initial[0].id,15);
 assert.equal(new Set(initial.map(o=>o.itemId)).size,4);
+const iconsBefore=cards.map((_,i)=>item(i));
+assert.equal(orders.mountOrderTracker,undefined);
+const pin=front(0).getChildByName('Product');
+pin.tap();
+assert(front(0).getChildByName('TrackedBookmark').active);
+assert(cards[0].getChildByName('TrackedOutline').active);
+assert.equal(effects.size,4);
+finishEffects();
+assert.equal(front(0).getChildByName("TrackedBookmark").scale.x,1);
+assert(board.children.some(n=>n.string?.includes('可交付')));
+pin.tap();
+assert(!gm.trackedOrder);
+assert(front(0).getChildByName('TrackedBookmark').active);
+pin.tap();pin.tap();
+finishEffects();
+assert(!front(0).getChildByName('TrackedBookmark').active);
+assert(!cards[0].getChildByName('TrackedOutline').active);
+front(1).getChildByName('Product').tap();
+assert.equal(gm.trackedOrder.id,initial[1].id);
+iconsBefore.forEach((icon,i)=>assert.equal(item(i),icon));
+console.log('PASS order panel tracking, cancel and switch without a top bar tracker');
 const stable=[item(0),item(2),item(3)];
 const swap=front(1).getChildByName('Swap');
 swap.tap(); dialog().getChildByName('Close').tap();
@@ -138,11 +181,14 @@ for(const kind of ['gold','diamond']){
   [0,2,3].forEach((i,j)=>assert.equal(item(i),stable[j]));
   assert.equal(panel.getChildByName('Body'),body);
 }
+assert(!gm.trackedOrder);
+pin.tap();
+assert.equal(gm.trackedOrder.id,15);
 const action=front(0).getChildByName('Action');
 assert.equal(action.text,'交付');
 const previous=item(0);
 const neighbors=[item(1),item(2),item(3)];
-action.tap();action.tap();
+action.tap();action.tap();assert(!gm.trackedOrder);
 orders.refreshOrderPanel(ui);
 assert.equal(action.text,'已交付');
 assert.equal(item(0),previous);
@@ -181,14 +227,28 @@ for(let i=0;i<offers.size;i++){
 assert.deepEqual([...seen].sort(),[...offers.keys(),'egg'].sort());
 gm.farmOrders=[{id:50001,itemId:'egg',count:2}];
 inv.slots=[];let world='',eggClosed=false;
-ui.activeWorld='farm';ui.switchWorld=w=>world=w;ui.scheduleOnce=cb=>cb();
+ui.activeWorld='farm';ui.switchWorld=(w,cb)=>{world=w;cb?.()};ui.scheduleOnce=cb=>cb();
 ui.closePanelWithAnimation=p=>eggClosed=p===panel;
 orders.refreshOrderPanel(ui);
 const timeBeforeEgg=Date.now;Date.now=()=>timeBeforeEgg()+1000;
 assert.equal(front(0).getChildByName('Action').text,'去牧场');
 front(0).getChildByName('Action').tap();Date.now=timeBeforeEgg;
 assert(eggClosed);assert.equal(world,'pasture');
-console.log('PASS egg order routes to pasture, not seed shop');
+gm.farmOrders=[{id:50002,itemId:"honey",count:2}];
+pastureSlots=[{id:21,buildingId:"beehive"},{id:22,buildingId:"beehive"}];
+let openedHive=0;ui.handleOccupiedBuilding=id=>openedHive=id;
+orders.refreshOrderPanel(ui);
+Date.now=()=>timeBeforeEgg()+2000;
+front(0).getChildByName("Product").tap();
+assert.equal(gm.trackedOrder?.id,50002);
+assert.equal(front(0).getChildByName("Action").text,"去牧场");
+front(0).getChildByName("Action").tap();
+assert.equal(openedHive,22);
+pastureSlots=[];let message='';ui.toast=t=>message=t;
+modules.MainUIBusiness.visitPastureSource(ui,'honey');
+assert.match(message,/牧场/);
+Date.now=timeBeforeEgg;gm.trackOrder(0);
+console.log('PASS egg and tracked honey routes, ready hive and no hive');
 assert.equal(gm.goldBoostCharges,1);
 gm.playerLevel=1;
 const starter=gm.getFarmOrders();
@@ -200,7 +260,7 @@ for(const kind of ['gold','diamond']) assert.equal(gm.changeFarmOrder(starter[0]
 assert.deepEqual([gm.gold,gm.diamond],balances);
 assert.deepEqual(gm.getFarmOrders(),starter);
 orders.refreshOrderPanel(ui);
-const actualNow=Date.now;Date.now=()=>actualNow()+2000; // End prior ticket's debounce window.
+const actualNow=Date.now;Date.now=()=>actualNow()+3000; // End prior ticket's debounce window.
 const cornIndex=starter.findIndex(o=>o.itemId==='corn');
 assert.equal(front(cornIndex).getChildByName('Action').text,'去种植');
 front(cornIndex).getChildByName('Swap').tap();
@@ -253,6 +313,11 @@ gm.gold=1000;
 craft.loadFromSave([],0,1,[],[0]);
 gm.saveGame=()=>{};
 assert(craft.buyWorkshop(modules.RecipeConfig.workshopFor('R007').index));
+const jamIndex=modules.RecipeConfig.workshopFor('R007').index;
+assert(craft.placeWorkshop(jamIndex,3));
+assert(!craft.workshopReady(jamIndex));
+craft.workshopSite(jamIndex).end=Date.now();
+assert(craft.workshopReady(jamIndex));
 inv.slots=[{itemId:'beetroot',count:2},{itemId:'oatmeal',count:2},{itemId:'milk',count:1}];
 for(const [recipe,product,n] of [['R007','sugar',2],['R016','cereal',1]]) {
   const id=craft.startCraft(recipe);
@@ -262,6 +327,30 @@ for(const [recipe,product,n] of [['R007','sugar',2],['R016','cereal',1]]) {
 }
 assert.equal(inv.getItemCount('beetroot')+inv.getItemCount('oatmeal'),0);
 console.log('PASS: sugar, cereal, honey, orders, replay, rollover, inventory, margin:',seen.size);
+
+// Manual workshop orders must survive capacity failures and repeated taps.
+{
+  const saved=inv.slots;
+  inv.slots=[{itemId:"wheat",count:99}];
+  const first=craft.startCraft("R001",true),second=craft.startCraft("R001",true);
+  assert(first>=0&&second>first);
+  assert.equal(craft.collectReady(0,first),null);
+  for(const job of craft.jobs(0)) job.progress=100;
+  const capacity=inv.canAddItems;
+  inv.canAddItems=()=>false;
+  assert.equal(craft.collectReady(0,second),null);
+  assert.equal(craft.jobs(0).length,2);
+  inv.canAddItems=capacity;
+  const amount=modules.RecipeConfig.getRecipe("R001").product.count;
+  assert.equal(craft.collectReady(0,second)[0].count,amount);
+  assert.equal(craft.collectReady(0,second),null);
+  assert.equal(craft.jobs(0)[0].craftId,first);
+  assert.equal(craft.collectReady(0)[0].count,amount);
+  assert.equal(inv.getItemCount("flour"),2*amount);
+  assert.equal(craft.collectReady(0),null);
+  inv.slots=saved;
+  console.log("PASS: selective collection, capacity failure, duplicate claim, collect remainder");
+}
 
 // Drive the actual bag cell handler and confirmation callbacks; no Cocos renderer.
 {
@@ -290,15 +379,24 @@ console.log('PASS: sugar, cereal, honey, orders, replay, rollover, inventory, ma
   }});
   try{
     gm.gold=gm.diamond=0;
-    inv.slots=['jade','mysteryBox','luckyStar','jade',...Array(20).fill('wheat')]
+    inv.slots=['jade','mysteryBox','luckyStar','jade','wheat','doubleHarvestCard','goldBoostCard','universalSeed',
+      'greenhouseCard','cropSpeedTicket','pastureSpeedTicket','makeUpSignInCard',...Array(12).fill('wheat')]
       .map((itemId,i)=>({itemId,count:i===3?2:1}));
     bag.drawInventoryGridContent(screen,body,inv);
     const view=body.getChildByName('InventoryViewport'),grid=view.getChildByName('InventoryContent');
     const cell=i=>grid.getChildByName('InventorySlot_'+i);
     const neighbor=cell(4);
+    const tagAt=i=>cell(i).getChildByName('InventorySlotItem').getChildByName('BagUsable');
+    for(const i of [0,1,2,3,5,6,7]) assert.equal(tagAt(i).children[0].name,'BagUseHand');
+    for(const i of [4,8,9,10,11]) assert(!tagAt(i));
+    const badge=tagAt(1);
+    assert.equal(badge.x+badge.w/2,cell(1).w/2);
+    assert.equal(badge.y+badge.h/2,cell(1).h/2);
     function tap(i,action){
       const layer=cell(i).getChildByName('InventorySlotItem');
-      assert.equal(layer.getChildByName('BagAction').text,action);
+      assert.equal(tagAt(i).children[0].name,'BagUseHand');
+      assert.equal(layer.children[0].x,0);
+      assert.equal(layer.getChildByName('BagCount').x,0);
       dialog=null;cell(i).tap();assert.equal(dialog[1].text,action);
       return dialog[1].cb;
     }
@@ -338,6 +436,32 @@ console.log('PASS: sugar, cereal, honey, orders, replay, rollover, inventory, ma
     makeLabel(string,fontSize,color,bold,x,y){
       return Object.assign(new Node('Label'),{string,fontSize,x,y,w:string.length*fontSize});
     }};
+  modules.cc.RichText={HorizontalAlign:{CENTER:1}};
+  let colored;
+  const originalAdd=Node.prototype.addComponent;
+  Node.prototype.addComponent=function(c){
+    const component=originalAdd.call(this,c);
+    if(c===modules.cc.RichText)colored=component;
+    return component;
+  };
+  screen.createItemIcon=id=>new Node(id);
+  showDialog(screen,items.mysteryBox.name,{itemId:'mysteryBox',held:12,summary:[],detail:items.mysteryBox.description},[]);
+  assert.match(colored.string,/#135E45><b>1</);
+  assert.match(colored.string,/#934325><b>翡翠</);
+  assert.match(colored.string,/#A64808><b>金币</);
+  const useDialog=root.getChildByName('Dialog');
+  const held=useDialog.getChildByName('HeldCount'), icon=useDialog.getChildByName('mysteryBox');
+  assert.equal(held.string,'×12');
+  assert(held.x>icon.x && held.y<icon.y);
+  showDialog(screen,'小麦',{itemId:'wheat',catalogSubtitle:'最高品质 优良',summary:[
+    {text:'收获 3 次'},{text:'目标 50 次'}],detail:'再收获 47 次可提升熟练度'},[
+    {text:'知道了',skin:'neutral',cb(){}},{text:'今日行情',skin:'confirm',cb(){}}
+  ]);
+  const detail=root.getChildByName('Dialog');
+  assert.equal(detail.getChildByName('CatalogMetrics').children.length,3);
+  assert.equal(detail.getChildByName('Button_1').y,-80);
+  assert.equal(detail.getChildByName('ButtonArt_1').y,-80);
+  Node.prototype.addComponent=originalAdd;
   let current=items.mysteryBox;
   showDialog(screen,current.name,()=>current.description,[
     {text:'取消',skin:'neutral',cb(){}},{text:'开启',skin:'confirm',cb(){}}
@@ -364,3 +488,75 @@ console.log('PASS: sugar, cereal, honey, orders, replay, rollover, inventory, ma
   console.log('PASS: dialog wrapping, 3 descriptions, stable message and buttons');
 }
 
+
+// Real inventory and craft process, including serialized pending and finished jobs.
+{
+  const shops=modules.RecipeConfig.WORKSHOPS;
+  const oldRandom=Math.random,oldNow=Date.now;
+  let now=1770000000000;
+  Date.now=()=>now;
+  try {
+    const system=new CraftSystem();
+    gm.playerLevel=99;
+    system.loadFromSave([],0,1,[],[0],[99]);
+    assert.equal(system.workshopLevel(0),1);
+    assert.equal(system.workshopLevel(1),0);
+    assert(!system.upgradeWorkshop(1,1));
+    system.loadFromSave([],0,1,[],shops.map(s=>s.index));
+    for(const shop of shops){
+      const i=shop.index,recipe=shop.recipes[0];
+      gm.gold=100000;
+      inv.slots=recipe.materials.map(m=>({itemId:m.itemId,count:50}));
+      const first=system.startCraft(recipe.id,true);
+      assert(first>=0);
+      const start=system.jobs(i)[0].startTime;
+      for(let level=1;level<=4;level++){
+        const q=system.upgradeQuote(i),gold=gm.gold;
+        assert(!system.upgradeWorkshop(i,level));
+        assert.equal(gm.gold,gold);
+        assert(inv.addItem(q.itemId,q.count));
+        gm.playerLevel=q.required-1;
+        assert(!system.upgradeWorkshop(i,level));
+        gm.playerLevel=99;
+        gm.gold=q.gold-1;
+        assert(!system.upgradeWorkshop(i,level));
+        assert.equal(inv.getItemCount(q.itemId),q.count);
+        gm.gold=gold;
+        assert(system.upgradeWorkshop(i,level));
+        assert(!system.upgradeWorkshop(i,level));
+        assert.equal(gm.gold,gold-q.gold);
+        assert.equal(inv.getItemCount(q.itemId),0);
+        assert.equal(system.queueLimit(i),level>=2?4:3);
+        assert.equal(system.durationFor(i,10),level>=3?8.8:9.5);
+      }
+      assert(!system.upgradeWorkshop(i,5));
+      assert.equal(system.jobs(i)[0].craftDuration,recipe.craftTime);
+      assert.equal(system.jobs(i)[0].startTime,start);
+      Math.random=()=>0;
+      const extra=system.startCraft(recipe.id,true);
+      Math.random=()=>.9;
+      assert(system.startCraft(recipe.id,true)>=0);
+      assert(system.startCraft(recipe.id,true)>=0);
+      assert.equal(system.startCraft(recipe.id,true),-1);
+      assert.equal(system.getLastStartError(),'capacity');
+      const save=JSON.parse(JSON.stringify(system.exportSave()));
+      now+=10000000;
+      system.loadFromSave(save.activeCrafts,save.nextCraftId,1,save.workshopTables,save.ownedWorkshopIds,save.workshopLevels);
+      system.updateCrafts();
+      assert.equal(system.workshopLevel(i),5);
+      assert.equal(system.jobs(i).length,4);
+      assert.equal(system.jobs(i).filter(j=>j.bonus).length,1);
+      const can=inv.canAddItems;
+      inv.canAddItems=()=>false;
+      assert(!system.collect(extra));
+      assert.equal(system.collectReady(i),null);
+      assert.equal(system.jobs(i).length,4);
+      inv.canAddItems=can;
+      assert.equal(system.collectReady(i,extra)[0].count,recipe.product.count+1);
+      assert.equal(system.collectReady(i,extra),null);
+      assert.equal(system.collectReady(i)[0].count,3*recipe.product.count);
+      assert.equal(inv.getItemCount(recipe.product.itemId),4*recipe.product.count+1);
+    }
+    console.log('PASS 7 workshops: four upgrades, atomic cost, 4-slot queue, offline bonus, capacity, single and batch');
+  } finally {Math.random=oldRandom;Date.now=oldNow;}
+}

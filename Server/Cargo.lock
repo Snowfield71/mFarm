@@ -1153,6 +1153,7 @@ dependencies = [
  "chrono",
  "dotenvy",
  "hex",
+ "httpdate",
  "hyper 1.10.1",
  "jsonwebtoken",
  "reqwest",

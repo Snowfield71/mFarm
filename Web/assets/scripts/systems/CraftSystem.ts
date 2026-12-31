@@ -17,6 +17,7 @@ export interface CraftProcess {
     progress: number;
     isComplete: boolean;
     manual?: boolean;
+    bonus?: boolean;
 }
 
 export type CraftStartError = 'none' | 'recipe' | 'level' | 'materials' | 'gold' | 'capacity' | 'ownership';
@@ -33,6 +34,73 @@ export class CraftSystem extends Component {
     private capacities: number[] = [];
     private ownedWorkshopIds = new Set<number>([0]);
 
+    // Index remains the recipe/queue identity. Slot is only a map coordinate.
+    // end = -1 means an unused blueprint, 0 means an existing completed room.
+    private sites = new Map<number,{index:number;slot:number;end:number}>();
+    workshopSite(index:number) { return this.sites.get(index); }
+    workshopReady(index:number) {
+        const site=this.sites.get(index);
+        return this.ownsWorkshop(index) && (!site || (site.end>=0 && site.end<=Date.now()));
+    }
+    placeWorkshop(index:number,slot:number) {
+        const site=this.sites.get(index);
+        if (!site || site.end!==-1 || !Number.isInteger(slot) || slot<1 || slot>=12 ||
+            Array.from(this.sites.values()).some(other=>other.slot===slot)) return false;
+        site.slot=slot;
+        site.end=Date.now()+30000;
+        GameManager.getInstance().saveGame();
+        return true;
+    }
+
+    private workshopLevels: number[] = [];
+    private upgrading = false;
+
+    workshopLevel(index: number) {
+        return this.workshopReady(index) ? this.workshopLevels[index] || 1 : 0;
+    }
+
+    queueLimit(index: number) {
+        return CraftSystem.QUEUE_LIMIT + (this.workshopLevel(index) >= 3 ? 1 : 0);
+    }
+
+    durationFor(index: number, seconds: number) {
+        const level = this.workshopLevel(index);
+        return Math.round(seconds * (level >= 4 ? 88 : level >= 2 ? 95 : 100)) / 100;
+    }
+
+    upgradeQuote(index: number) {
+        const shop = WORKSHOPS[index], level = this.workshopLevel(index);
+        if (!shop || !level || level >= 5) return undefined;
+        const product = shop.recipes[0].product;
+        return {
+            level, required: shop.level + [1, 3, 6, 10][level - 1],
+            gold: Math.max(80, shop.price) * Math.pow(2, level - 1),
+            itemId: product.itemId, count: level,
+            benefit: ['制作耗时减少 5%', '队列容量增加至 4 个', '制作耗时累计减少 12%', '每批有 10% 概率多产 1 件'][level - 1],
+        };
+    }
+
+    upgradeWorkshop(index: number, expectedLevel: number): boolean {
+        const quote = this.upgradeQuote(index);
+        const gm = GameManager.getInstance(), inv = InventorySystem.getInstance();
+        if (this.upgrading || !quote || quote.level !== expectedLevel || gm.playerLevel < quote.required ||
+            gm.gold < quote.gold || !inv.hasItems(quote.itemId, quote.count)) return false;
+        this.upgrading = true;
+        try {
+            return inv.runBatch(() => {
+                if (!inv.removeItem(quote.itemId, quote.count)) return false;
+                this.workshopLevels[index] = expectedLevel + 1;
+                if (!gm.spendGold(quote.gold,"升级",WORKSHOPS[index].name)) {
+                    this.workshopLevels[index] = expectedLevel;
+                    inv.addItem(quote.itemId, quote.count);
+                    return false;
+                }
+                gm.saveGame();
+                return true;
+            });
+        } finally { this.upgrading = false; }
+    }
+
     ownsWorkshop(index: number): boolean {
         return this.ownedWorkshopIds.has(index);
     }
@@ -43,8 +111,10 @@ export class CraftSystem extends Component {
         if (!shop || this.ownsWorkshop(index) || gm.playerLevel < shop.level || gm.gold < shop.price) return false;
         // spendGold emits synchronously. Observers must see the new ownership too.
         this.ownedWorkshopIds.add(index);
-        if (!gm.spendGold(shop.price)) {
+        this.sites.set(index,{index,slot:-1,end:-1});
+        if (!gm.spendGold(shop.price,"采购",shop.name)) {
             this.ownedWorkshopIds.delete(index);
+            this.sites.delete(index);
             return false;
         }
         gm.saveGame();
@@ -58,12 +128,35 @@ export class CraftSystem extends Component {
         CraftSystem.instance = this;
     }
 
-    loadFromSave(processes: CraftProcess[] = [], nextCraftId: number = 0, maxCraftTables: number = 1, capacities: number[] = [], ownedIds?: number[]) {
+    loadFromSave(processes: CraftProcess[] = [], nextCraftId: number = 0, maxCraftTables: number = 1, capacities: number[] = [], ownedIds?: number[], levels: number[] = [], sites: {index:number;slot:number;end:number}[] = []) {
         // Only pre-purchase saves lack this field. Never infer ownership again after migration.
         const level = GameManager.getInstance().playerLevel;
         this.ownedWorkshopIds = new Set(WORKSHOPS.filter(shop =>
             shop.index === 0 || (ownedIds === undefined ? level >= shop.level : ownedIds.indexOf(shop.index) >= 0)
         ).map(shop => shop.index));
+        this.sites.clear();
+        const taken=new Set<number>([0]);
+        this.sites.set(0,{index:0,slot:0,end:0});
+        for (const index of this.ownedWorkshopIds) {
+            if (!index) continue;
+            const saved=Array.isArray(sites) && sites.find(s=>s?.index===index);
+            if (saved && saved.end===-1) {
+                this.sites.set(index,{index,slot:-1,end:-1});
+                continue;
+            }
+            let slot=saved ? saved.slot : index;
+            if (!Number.isInteger(slot) || slot<1 || slot>=12 || taken.has(slot)) {
+                slot=1;
+                while(taken.has(slot)) slot++;
+            }
+            taken.add(slot);
+            const end=saved && Number.isSafeInteger(saved.end) && saved.end>0 ? saved.end : 0;
+            this.sites.set(index,{index,slot,end});
+        }
+        this.workshopLevels = WORKSHOPS.map(({index}) => {
+            const n = levels?.[index];
+            return this.ownsWorkshop(index) && Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
+        });
         this.activeCrafts.clear();
         let maxId = -1;
         for (const process of processes) {
@@ -79,6 +172,7 @@ export class CraftSystem extends Component {
                 craftDuration: Number.isFinite(process.craftDuration) && process.craftDuration > 0 ? process.craftDuration : recipe.craftTime,
                 progress: process.progress || 0,
                 isComplete: false,
+                bonus: process.bonus === true && process.manual === true && this.workshopLevel(workshopFor(recipe.id)?.index ?? -1) === 5,
                 manual: process.manual === true && !!workshopFor(recipe.id),
             });
         }
@@ -92,11 +186,13 @@ export class CraftSystem extends Component {
         EventManager.getInstance().emit('craftRestored');
     }
 
-    exportSave(): { activeCrafts: CraftProcess[]; nextCraftId: number; maxCraftTables: number; workshopTables: number[]; ownedWorkshopIds: number[] } {
+    exportSave(): { activeCrafts: CraftProcess[]; nextCraftId: number; maxCraftTables: number; workshopTables: number[]; ownedWorkshopIds: number[]; workshopLevels: number[]; workshopSites: {index:number;slot:number;end:number}[] } {
         return {
             nextCraftId: this.nextId,
             maxCraftTables: this.maxCraftTables,
             workshopTables: this.capacities.slice(),
+            workshopSites: Array.from(this.sites.values(),site=>({...site})),
+            workshopLevels: WORKSHOPS.map(shop => this.workshopLevel(shop.index)),
             ownedWorkshopIds: Array.from(this.ownedWorkshopIds),
             activeCrafts: Array.from(this.activeCrafts.values())
                 .filter(process => !process.isComplete)
@@ -124,27 +220,28 @@ export class CraftSystem extends Component {
         return this.getAllActiveCrafts().filter(job => workshopFor(job.recipeId)?.index === index);
     }
 
-    collectReady(index: number) {
-        const ready = this.jobs(index).filter(job => job.manual && job.progress >= 100);
+    collectReady(index: number, craftId?: number) {
+        const ready = this.jobs(index).filter(job => job.manual && job.progress >= 100 &&
+            (craftId === undefined || job.craftId === craftId));
         const totals = new Map<string, number>();
         for (const job of ready) {
             const product = getRecipe(job.recipeId)?.product;
             if (!product) return null;
-            totals.set(product.itemId, (totals.get(product.itemId) || 0) + product.count);
+            totals.set(product.itemId, (totals.get(product.itemId) || 0) + product.count + Number(!!job.bonus));
         }
         const products = Array.from(totals, ([itemId, count]) => ({ itemId, count }));
         if (!products.length || !InventorySystem.getInstance().canAddItems(products)) return null;
         // Reserve the entire batch before inventory changes can trigger another UI refresh.
         for (const job of ready) this.activeCrafts.delete(job.craftId);
-        for (const job of ready) this.grantProduct(job.craftId, getRecipe(job.recipeId)!, true);
+        for (const job of ready) this.grantProduct(job.craftId, getRecipe(job.recipeId)!, true, job.bonus);
         return products;
     }
 
     collect(craftId: number): boolean {
         const job = this.activeCrafts.get(craftId);
         if (!job?.manual || job.isComplete || job.progress < 100) return false;
-        this.completeCraft(craftId);
-        return !this.activeCrafts.has(craftId);
+        const shop = workshopFor(job.recipeId);
+        return !!shop && !!this.collectReady(shop.index, craftId);
     }
 
     startCraft(recipeId: string, manual = false): number {
@@ -164,12 +261,12 @@ export class CraftSystem extends Component {
             return -1;
         }
 
-        if (!this.ownsWorkshop(shop.index)) {
+        if (!this.workshopReady(shop.index)) {
             this.lastStartError = 'ownership';
             return -1;
         }
         const pending = this.jobs(shop.index);
-        if (pending.length >= CraftSystem.QUEUE_LIMIT) {
+        if (pending.length >= this.queueLimit(shop.index)) {
             this.lastStartError = 'capacity';
             return -1;
         }
@@ -187,7 +284,7 @@ export class CraftSystem extends Component {
             return -1;
         }
 
-        if (recipe.cost > 0 && !gm.spendGold(recipe.cost)) {
+        if (recipe.cost > 0 && !gm.spendGold(recipe.cost,"加工",recipe.product.itemId,recipe.product.count)) {
             this.lastStartError = 'gold';
             return -1;
         }
@@ -204,7 +301,9 @@ export class CraftSystem extends Component {
             recipeId,
             manual,
             startTime,
-            craftDuration: recipe.craftTime,
+            craftDuration: this.durationFor(shop.index, recipe.craftTime),
+            // Roll once at enqueue, never when inspecting or collecting a saved batch.
+            bonus: manual && this.workshopLevel(shop.index) === 5 && Math.random() < .1,
             progress: 0,
             isComplete: false,
         });
@@ -226,8 +325,8 @@ export class CraftSystem extends Component {
         this.grantProduct(craftId, recipe, false);
     }
 
-    private grantProduct(craftId: number, recipe: NonNullable<ReturnType<typeof getRecipe>>, batch: boolean) {
-        InventorySystem.getInstance().addItem(recipe.product.itemId, recipe.product.count);
+    private grantProduct(craftId: number, recipe: NonNullable<ReturnType<typeof getRecipe>>, batch: boolean, bonus = false) {
+        InventorySystem.getInstance().addItem(recipe.product.itemId, recipe.product.count + Number(bonus));
         GameManager.getInstance().addExperience(recipe.exp);
 
         EventManager.getInstance().emit('craftCompleted', { craftId, recipe, batch });

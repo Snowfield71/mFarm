@@ -2,6 +2,10 @@ import {
     BlockInputEvents,
     Color,
     Graphics,
+    director,
+    Director,
+    ImageAsset,
+    Texture2D,
     Label,
     LabelOutline,
     Node,
@@ -16,11 +20,13 @@ import {
 
 export type GameLoadingScreen = {
     node: Node;
+    useStartupImage: () => boolean;
     setArtwork: (spriteFrame: SpriteFrame | null) => void;
     setTitleArtwork: (spriteFrame: SpriteFrame | null) => void;
     setPanelArtwork: (spriteFrame: SpriteFrame | null) => void;
     setProgressArtwork: (spriteFrame: SpriteFrame | null) => void;
-    setProgress: (completed: number, total: number) => void;
+    setProgress: (completed: number, total: number, icons: number) => void;
+    waitForReveal: () => Promise<void>;
     finish: () => Promise<void>;
     destroy: () => void;
 };
@@ -156,33 +162,54 @@ function createCloudTransitionLayer(parent: Node): {
     };
 }
 
-/**
- * Web builds show the loading artwork as a native DOM image before Cocos has
- * created or painted GameCanvas. Remove that direct image only after the
- * cloud curtains completely cover the switch to MainUI.
- */
 function removeDirectStartupArtwork(): void {
-    const remove = (globalThis as any).__removeMoefarmStartupArtwork;
-    if (typeof remove === 'function') remove();
+    (globalThis as any).__removeMoefarmStartupArtwork?.();
 }
 
-/** Wait for the newly assigned loading SpriteFrame to survive two browser
- * paint opportunities before exposing GameCanvas. This prevents the WebGL
- * clear frame from replacing the direct DOM artwork with black. */
-function removeDirectStartupArtworkAfterCanvasPaint(): void {
-    const requestFrame = (globalThis as any).requestAnimationFrame;
-    if (typeof requestFrame !== 'function') {
-        (globalThis as any).setTimeout(removeDirectStartupArtwork, 34);
-        return;
-    }
-    requestFrame(() => requestFrame(removeDirectStartupArtwork));
+// Start the reading interval from the first complete rendered loading frame.
+// Network time overlaps it. If local art fails, leave the HTML shell in place
+// until the curtains overlap, without waiting indefinitely for a missing frame.
+function loadingHandoff() {
+    let armed = false;
+    let closing = false;
+    let paintedAt: number | undefined;
+    let signal: () => void;
+    const painted = new Promise<void>(resolve => { signal = resolve; });
+    const onPaint = () => {
+        if (closing) return;
+        paintedAt = Date.now();
+        removeDirectStartupArtwork();
+        signal();
+    };
+    return {
+        ready() {
+            if (armed || closing) return;
+            armed = true;
+            director.once(Director.EVENT_AFTER_DRAW, onPaint);
+        },
+        async waitForReveal() {
+            if (paintedAt === undefined) {
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                await Promise.race([painted, new Promise<void>(resolve => {
+                    timer = setTimeout(resolve, 1200);
+                })]);
+                clearTimeout(timer);
+            }
+            closing = true;
+            director.off(Director.EVENT_AFTER_DRAW, onPaint);
+            if (paintedAt === undefined) return;
+            const remaining = 1400 - Math.max(0, Date.now() - paintedAt);
+            if (remaining > 0) await new Promise<void>(resolve => setTimeout(resolve, remaining));
+        },
+    };
 }
 
-/** 启动阶段专用加载界面，进度只由实际图片请求的完成数量驱动。 */
+/** 启动阶段专用加载界面，进度只由首屏源图和本地装饰资源的完成数量驱动。 */
 export function createGameLoadingScreen(
     parent: Node,
     layout: GameLoadingScreenLayout = { subjectBottomFromTop: 727 / 1280 },
 ): GameLoadingScreen {
+    const handoff = loadingHandoff();
     const root = new Node('GameLoadingScreen');
     const rootTransform = root.addComponent(UITransform);
     const rootOpacity = root.addComponent(UIOpacity);
@@ -214,7 +241,7 @@ export function createGameLoadingScreen(
     const counterLabel = createLabel(
         progressPanel,
         'ImageCounter',
-        '加载资源：0 / 0',
+        '首屏资源 0/0    图标 0',
         15,
         260,
         24,
@@ -245,6 +272,10 @@ export function createGameLoadingScreen(
     fillSprite.sizeMode = Sprite.SizeMode.CUSTOM;
     progressTrack.addChild(progressFill);
 
+    const checkArtwork = () => {
+        if (artwork.spriteFrame && panelSprite.spriteFrame && titleSprite.spriteFrame && fillSprite.spriteFrame)
+            handoff.ready();
+    };
     let currentProgress = 0;
     const redrawProgress = (ratio: number) => {
         currentProgress = Math.max(0, Math.min(1, ratio));
@@ -292,26 +323,67 @@ export function createGameLoadingScreen(
     view.on(resizeEvent, updateLayout);
     updateLayout();
 
+    // Cocos sizes HTMLImageElement textures from CSS width/height, while WebGL
+    // uploads the original pixels. ImageAsset.destroy also clears an img's src.
+    // Keep the DOM image owned by the shell and upload a native-size canvas.
+    let startupTexture: { canvas: HTMLCanvasElement; image: ImageAsset; texture: Texture2D; frame: SpriteFrame } | undefined;
+    const releaseStartupImage = () => {
+        if (!startupTexture) return;
+        artwork.spriteFrame = null;
+        startupTexture.frame.destroy();
+        startupTexture.texture.destroy();
+        startupTexture.image.destroy();
+        startupTexture.canvas.width = startupTexture.canvas.height = 0;
+        startupTexture = undefined;
+    };
+    const useStartupImage = () => {
+        if (typeof document === 'undefined' || !root.isValid) return false;
+        const el = document.getElementById('StartupLoadingArtwork') as HTMLImageElement | null;
+        if (!el?.complete || !el.naturalWidth || !el.naturalHeight) return false;
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = el.naturalWidth;
+            canvas.height = el.naturalHeight;
+            const context = canvas.getContext('2d');
+            if (!context) return false;
+            context.drawImage(el, 0, 0);
+            startupTexture = { canvas, image: new ImageAsset(canvas), texture: new Texture2D(), frame: new SpriteFrame() };
+            startupTexture.texture.image = startupTexture.image;
+            startupTexture.frame.texture = startupTexture.texture;
+            artwork.spriteFrame = startupTexture.frame;
+            updateLayout();
+            checkArtwork();
+            return true;
+        } catch {
+            releaseStartupImage();
+            return false;
+        }
+    };
     const destroy = () => {
+        releaseStartupImage();
         view.off(resizeEvent, updateLayout);
         if (root.isValid) root.destroy();
     };
 
     return {
         node: root,
+        useStartupImage,
+        waitForReveal: handoff.waitForReveal,
         setArtwork: (spriteFrame) => {
             if (!root.isValid || !spriteFrame) return;
             artwork.spriteFrame = spriteFrame;
             updateLayout();
-            removeDirectStartupArtworkAfterCanvasPaint();
+            checkArtwork();
         },
         setTitleArtwork: (spriteFrame) => {
             if (!root.isValid || !spriteFrame) return;
             titleSprite.spriteFrame = spriteFrame;
+            checkArtwork();
         },
         setPanelArtwork: (spriteFrame) => {
             if (!root.isValid || !spriteFrame) return;
             panelSprite.spriteFrame = spriteFrame;
+            checkArtwork();
         },
         setProgressArtwork: (spriteFrame) => {
             if (!root.isValid || !spriteFrame) return;
@@ -322,14 +394,16 @@ export function createGameLoadingScreen(
             fillSprite.fillType = Sprite.FillType.HORIZONTAL;
             fillSprite.fillStart = 0;
             fillSprite.fillRange = currentProgress;
+            checkArtwork();
         },
-        setProgress: (completed, total) => {
+        setProgress: (completed, total, icons) => {
             if (!root.isValid) return;
             const safeTotal = Math.max(0, total);
             const safeCompleted = Math.max(0, Math.min(completed, safeTotal));
             const ratio = safeTotal > 0 ? safeCompleted / safeTotal : 0;
-            counterLabel.string = `加载资源：${safeCompleted} / ${safeTotal}`;
+            counterLabel.string = `首屏资源 ${safeCompleted}/${safeTotal}    图标 ${icons}`;
             redrawProgress(ratio);
+            (globalThis as any).__farmProgress?.(safeCompleted, safeTotal);
         },
         finish: () =>
             new Promise<void>((resolve) => {

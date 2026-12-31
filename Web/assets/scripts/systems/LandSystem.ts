@@ -52,6 +52,7 @@ export interface LandBlock {
     plantTime?: number;
     growthDuration?: number;
     buildingId?: string;
+    construction?: { id: string; end: number; tutorial?: boolean };
     buildingPlacedTime?: number;
     buildingLastCollectTime?: number;
     buildingReadyNotified?: boolean;
@@ -163,6 +164,7 @@ export class LandSystem extends Component {
         this.updateTimer += dt;
         if (this.updateTimer < 0.5) return;
         this.updateTimer = 0;
+        this.finishConstruction();
         this.updateGrowth();
     }
 
@@ -219,6 +221,12 @@ export class LandSystem extends Component {
         this.plantCounts = { ...plantCounts };
 
         for (const source of savedBuildingSlots.slice(0, PASTURE_SLOT_COUNT)) {
+            const pending = source?.construction;
+            if (pending && !source.buildingId && Number.isSafeInteger(pending.end) &&
+                getItem(pending.id)?.category === ItemCategory.BUILDING && this.isPastureSlotUnlocked(source.id)) {
+                this.buildingSlots.set(source.id,{id:source.id,state:'occupied',progress:0,construction:{...pending}});
+                continue;
+            }
             if (!source?.buildingId) continue;
             const id = Math.max(0, Math.min(PASTURE_SLOT_COUNT - 1, source.id));
             this.buildingSlots.set(id, {
@@ -524,13 +532,33 @@ export class LandSystem extends Component {
         return true;
     }
 
-    occupyBuildingSlot(slotId: number, buildingId: string): boolean {
+    beginConstruction(slotId: number, id: string, tutorial = false) {
+        const slot = this.buildingSlots.get(slotId);
+        if (!slot || slot.state !== 'empty' || !this.isPastureSlotUnlocked(slotId) ||
+            getItem(id)?.category !== ItemCategory.BUILDING) return false;
+        slot.state = 'occupied';
+        slot.construction = { id, end: Date.now() + (tutorial ? 5000 : 30000), tutorial };
+        EventManager.getInstance().emit('pastureSlotChanged',{ slotId });
+        return true;
+    }
+
+    finishConstruction(now = Date.now()) {
+        for (const slot of this.buildingSlots.values()) {
+            const site = slot.construction;
+            if (!site || now < site.end) continue;
+            delete slot.construction;
+            slot.state = 'empty';
+            this.occupyBuildingSlot(slot.id,site.id,site.end,site.tutorial);
+        }
+    }
+
+    occupyBuildingSlot(slotId: number, buildingId: string, placed = Date.now(), tutorial = false): boolean {
         const slot = this.buildingSlots.get(slotId);
         if (!slot || !this.isPastureSlotUnlocked(slotId) || slot.state !== 'empty') return false;
         slot.state = 'occupied';
         slot.buildingId = buildingId;
-        slot.buildingPlacedTime = Date.now();
-        slot.buildingLastCollectTime = Date.now();
+        slot.buildingPlacedTime = placed;
+        slot.buildingLastCollectTime = placed;
         slot.buildingReadyNotified = false;
         slot.buildingCollectCount = 0;
         slot.livestockSlots = this.isLivestockBuilding(buildingId)
@@ -547,6 +575,7 @@ export class LandSystem extends Component {
             : undefined;
         slot.progress = 0;
         if (buildingId === 'fourSeasonGreenhouse') this.syncGreenhouseBlocks();
+        if (tutorial) this.finishLivestockProduction(slotId,0);
         EventManager.getInstance().emit('pastureSlotChanged', { slotId });
         return true;
     }
@@ -585,7 +614,6 @@ export class LandSystem extends Component {
         if (slot.flowerHouseSlots?.some(p => !!p.flowerId)) return '请先收取花盆中的花卉';
         if (slot.beehiveBottleFill || slot.beehiveSlots?.some(p => !!p.flowerId))
             return '请先完成装瓶并取走蜂蜜';
-        if (slot.livestockSlots?.some(p => (p.hiredUntil || 0) > Date.now())) return '伙伴合约尚未到期，请移位或到期后拆除';
         if (slot.livestockSlots?.some(p => p.unlocked && (
             this.getLivestockSlotProduction(slotId, p.id)?.ready))) return '请先完成本轮生产并收取产物';
         if (slot.buildingId === 'well' && this.getBuildingProduction(slotId)?.ready)
@@ -595,7 +623,7 @@ export class LandSystem extends Component {
 
     clearBuildingSlot(slotId: number): boolean {
         const slot = this.buildingSlots.get(slotId);
-        if (!slot || slot.state !== 'occupied' || this.removalBlockReason(slotId)) return false;
+        if (!slot || slot.state !== 'occupied' || slot.construction || this.removalBlockReason(slotId)) return false;
         if (slot.buildingId === 'fourSeasonGreenhouse') {
             for (const block of this.getGreenhouseBlocksForBuilding(slotId)) {
                 this.greenhouseBlocks.delete(block.id);

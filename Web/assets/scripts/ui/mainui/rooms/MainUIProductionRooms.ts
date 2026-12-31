@@ -1,3 +1,4 @@
+import { mountFacility } from "../panels/MainUIBusiness";
 /** Extracted from MainUILand.ts; preserves the original gameplay behavior. */
 import {
   Button,
@@ -40,7 +41,7 @@ import { mountBeehiveRoom, refreshBeehiveRoom } from "./MainUIBeehiveRoom";
 import { openLivestockDialog } from "./MainUILivestockRooms";
 import { openGreenhouseDialog, refreshPlantRoomSlot, renderInteriorFillerLayer, isPlantRoomPotReady } from "./MainUIPlantRooms";
 import { BEEHIVE_FEED_CARD_WIDTH, BEEHIVE_FEED_GAP, BEEHIVE_FEED_ICONS, BEEHIVE_FEED_PANEL_WIDTH, BEEHIVE_FEED_VIEWPORT_WIDTH, BEEHIVE_SLOT_NAMES, FLOWER_HOUSE_FLOWERS, FLOWER_HOUSE_GROWTH_ICONS, FLOWER_HOUSE_SEED_ICONS, createFlowerHouseSeedShelf, createFlowerOptionScroller, drawBeehiveCardProgress, drawBeehiveFeedCard, getBeehiveFeedLayout, getBeehiveHoneyIconKey, productionRatio, rebuildBeehiveSceneControls, rebuildFlowerHouseSceneControls, refreshVisibleBeehiveHarvestAnimations, setFlowerHarvestAnimation, updateSceneInteractionBadge } from "./MainUIRoomControls";
-import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_FLOWER_ROW_Y, FARM_BUILDING_HIVE_ROW_Y, FARM_BUILDING_OPTION_ROW_Y, PRODUCTION_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, isLivestockBuilding, isProductionSceneBuilding } from "../farm/MainUILandShared";
+import { FARM_BUILDING_CONTENT_HEIGHT, FARM_BUILDING_CONTENT_WIDTH, FARM_BUILDING_CONTENT_Y, FARM_BUILDING_DIALOG_CLOSE, FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE, FARM_BUILDING_DIALOG_HEIGHT, FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y, FARM_BUILDING_FLOWER_ROW_Y, FARM_BUILDING_HIVE_ROW_Y, FARM_BUILDING_OPTION_ROW_Y, PRODUCTION_SCENES, SHOW_LEGACY_INTERIOR_CONTENT, attachSceneCloseArt, createFarmBuildingRoomTitle, playRoomEntrance, stopRoomEntrance, isLivestockBuilding, isProductionSceneBuilding } from "../farm/MainUILandShared";
 
 
 
@@ -53,6 +54,10 @@ export function handleOccupiedBuilding(ui: any, slotId: number) {
     if (!land.storeReadyWellWater(slotId)) ui.toast("仓库空间不足，井水尚未收取");
     return;
   }
+  const buildingId = block.buildingId;
+  if (ui.deferRoom(buildingId, () => {
+    if (land.getBuildingSlot(slotId)?.buildingId === buildingId) handleOccupiedBuilding(ui, slotId);
+  })) return;
   if (isUtilityRoomBuilding(block.buildingId)) {
     openUtilityRoom(ui, slotId, block.buildingId, id => handleOccupiedBuilding(ui, id));
     return;
@@ -108,6 +113,7 @@ export function closeProductionSceneDialog(ui: any) {
   const opacity =
     dialog.getComponent(UIOpacity) || dialog.addComponent(UIOpacity);
   const mask = ui.dialogRoot.getChildByName("ProductionSceneMask");
+  stopRoomEntrance(dialog, mask);
   const maskOpacity = mask?.getComponent(UIOpacity);
   if (maskOpacity) {
     tween(maskOpacity).to(0.14, { opacity: 0 }, { easing: "quadIn" }).start();
@@ -139,6 +145,7 @@ function openPlacedFlowerHouse(ui: any) {
   }
   // Replace the current production room in one call; do not schedule its
   // close tween, which would otherwise clear the new room on completion.
+  if (ui.deferRoom("garden", () => openPlacedFlowerHouse(ui))) return;
   openProductionSceneDialog(ui, garden.id);
 }
 
@@ -173,19 +180,14 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
   const mask = new Node("ProductionSceneMask");
   mask.addComponent(UITransform).setContentSize(Design.WIDTH, vs.height);
   fillRect(mask, Design.WIDTH, vs.height, new Color(42, 35, 25, 145));
-  const maskOpacity = mask.addComponent(UIOpacity);
-  maskOpacity.opacity = 0;
   mask
     .addComponent(Button)
     .node.on(Node.EventType.TOUCH_END, () => closeProductionSceneDialog(ui));
   ui.dialogRoot.addChild(mask);
-  tween(maskOpacity).to(0.16, { opacity: 255 }, { easing: "quadOut" }).start();
 
   const dialog = new Node("ProductionSceneDialog");
   dialog.addComponent(UITransform).setContentSize(FARM_BUILDING_DIALOG_WIDTH, FARM_BUILDING_DIALOG_HEIGHT);
   dialog.setPosition(FARM_BUILDING_DIALOG_X, FARM_BUILDING_DIALOG_Y);
-  const dialogOpacity = dialog.addComponent(UIOpacity);
-  dialogOpacity.opacity = 0;
   dialog
     .addComponent(Button)
     .node.on(Node.EventType.TOUCH_END, (event: any) =>
@@ -207,8 +209,9 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
       () => openPlacedFlowerHouse(ui));
   }
 
-  const titleRoot = createFarmBuildingRoomTitle(ui, "ProductionSceneTitle", scene.title);
+  const titleRoot = createFarmBuildingRoomTitle(ui, "ProductionSceneTitle", scene.title, GameManager.getInstance().facilityInfo(slot.buildingId)?.level);
   dialog.addChild(titleRoot);
+  mountFacility(ui,dialog.getChildByName("ProductionSceneTitle")!,slot.buildingId);
 
   const close = new Node("ProductionSceneClose");
   close
@@ -218,7 +221,7 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
       FARM_BUILDING_DIALOG_CLOSE_HIT_SIZE,
     );
   close.setPosition(FARM_BUILDING_DIALOG_CLOSE.x, FARM_BUILDING_DIALOG_CLOSE.y);
-  attachSceneCloseArt(close);
+  attachSceneCloseArt(close, ui);
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
     closeProductionSceneDialog(ui);
@@ -235,11 +238,7 @@ export function openProductionSceneDialog(ui: any, buildingSlotId: number) {
   titleRoot.setSiblingIndex(dialog.children.length - 1);
   close.setSiblingIndex(dialog.children.length - 1);
 
-  dialog.setScale(new Vec3(0.88, 0.88, 1));
-  tween(dialog).to(0.18, { scale: Vec3.ONE }, { easing: "backOut" }).start();
-  tween(dialogOpacity)
-    .to(0.14, { opacity: 255 }, { easing: "quadOut" })
-    .start();
+  playRoomEntrance(dialog, mask);
 }
 
 
@@ -478,7 +477,7 @@ export function renderBeehiveContent(ui: any, content: Node, buildingSlotId: num
                     return;
                   }
                   if (!land.unlockBeehiveSlot(buildingSlotId, beehiveSlot.id)) {
-                    gm.addGold(unlockCost);
+                    gm.addGold(unlockCost,"扩建");
                     ui.toast("该蜂巢暂时无法解锁");
                     return;
                   }
@@ -1088,14 +1087,14 @@ export function renderFlowerHouseContent(
           const selected = ui.flowerHouseSelectedFlowerId;
           const gm = GameManager.getInstance();
           const plantCost = land.getFlowerHousePlantCost(selected);
-          if (!gm.spendGold(plantCost)) {
+          if (!gm.spendGold(plantCost,"采购",selected,1)) {
             ui.toast(`金币不足，种植鲜花需要 ${plantCost} 金币`);
             return;
           }
           if (
             !land.plantFlowerHouseSlot(buildingSlotId, flowerSlot.id, selected)
           ) {
-            gm.addGold(plantCost);
+            gm.addGold(plantCost,"采购");
             ui.toast("无法种植到该花位");
             return;
           }

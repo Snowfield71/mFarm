@@ -1,3 +1,4 @@
+import { quantityColor } from "../shared/QuantityColor";
 /** Extracted from MainUIPanels.ts; preserves the original UI behavior. */
 import {
   BlockInputEvents,
@@ -327,7 +328,7 @@ function focusSignInDay(ui: any, shade: Node, day: number, granted?: DailySignIn
   icon.setPosition(-1,1);
   front.addChild(icon);
   const caption = reward.label+" ×"+reward.count;
-  front.addChild(ui.makeLabel(caption,reward.label.length>3 ? 13 : 15,ink,true,0,-63,98,24));
+  front.addChild(ui.makeLabel(caption,reward.label.length>3 ? 13 : 15,quantityColor(),true,0,-63,98,24));
   if (granted) {
     addSignInMark(card,48,44);
     stampSignInCard(card);
@@ -438,7 +439,7 @@ export function createDailySignInCard(
     ui.makeLabel(
       `${reward.label} x${reward.count}`,
       12,
-      missed ? new Color(126, 121, 114) : new Color(91, 49, 29),
+      missed ? new Color(126, 121, 114) : quantityColor(),
       true,
       0,
       -40,
@@ -482,7 +483,7 @@ export function addDailySignInMakeUpAction(
     ui.makeLabel(
       `补签\nx${count}`,
       11,
-      new Color(91, 46, 27),
+      quantityColor(),
       true,
       14,
       0,
@@ -588,33 +589,58 @@ export function updateDailySignInAfterMakeUp(
 }
 
 
-function playSignInRain(ui: any, shade: Node) {
-  const groups = 12;
-  let remaining = groups;
-  for (let i = 0; i < groups; i++) {
-    const star = new Node("SignInSpark" + i);
-    const size = 22 + (i * 7) % 13;
-    const x = ((i * 5) % 12 - 5.5) * 25;
-    const y = 154 + (i % 3) * 12;
-    const spin = i % 2 ? 1 : -1;
-    star.addComponent(UITransform).setContentSize(size, size);
-    star.setPosition(x, y);
-    star.setScale(0, 0, 1);
-    shade.addChild(star);
-    ui.applyUiIcon("catalogStars" + (i % 4), star);
-    // Keep X fixed: accelerate through the card, then disappear below it.
-    tween(star).bindNodeState(true).delay(.04 + i * .047)
-      .to(.08, { position: new Vec3(x, y - 6, 0), scale: Vec3.ONE })
-      .to(.43 + (i % 3) * .035, { position: new Vec3(x, -116, 0), angle: spin * 110 }, { easing: "quadIn" })
-      .to(.06, { position: new Vec3(x, -186, 0), scale: new Vec3(0, 0, 1), angle: spin * 135 })
-      .call(() => {
-        star.destroy();
-        if (--remaining !== 0 || !shade.isValid) return;
-        const opacity = shade.getComponent(UIOpacity)!;
-        tween(opacity).bindNodeState(true).to(.24,{opacity:0}).call(()=>{
-          shade.active = false;
-          shade.destroy();
-        }).start();
+function playSignInRain(ui: any) {
+  // A sibling of the feature panels: no input blocker, dimmer or panel transform.
+  const rain = new Node("SignInRain");
+  const bounds = rain.addComponent(UITransform);
+  const visible = view.getVisibleSize();
+  bounds.setContentSize(visible.width,visible.height);
+  rain.addComponent(UIOpacity);
+  ui.node.addChild(rain);
+  const count = 24 + Math.floor(Math.random()*13);
+  const span = Math.min(420, bounds.width - 36);
+  let remaining = count;
+  const landings:{x:number,size:number,pile:number}[]=[];
+  for(let i=0;i<count;i++){
+    const star = new Node("SignInSpark"+i);
+    const size = 12 + Math.random()*18;
+    const x = (Math.random()-.5)*span;
+    const y = bounds.height*(.32+Math.random()*.14);
+    // Let some stars collect on top of earlier landings, with gaps between groups.
+    let pile=0;
+    for(const other of landings){
+      if(Math.abs(other.x-x)<(size+other.size)*.35)
+        pile=Math.max(pile,other.pile+other.size*.47);
+    }
+    pile=Math.min(21,pile);
+    landings.push({x,size,pile});
+    const floor=-bounds.height/2+size/2+2+pile+Math.random()*4;
+    const spin=Math.random()<.5 ? -1 : 1;
+    const drift=spin*(5+Math.random()*23);
+    const bounce=10+Math.random()*30;
+    const hop=.11+bounce*.002;
+    const roll=spin*(95+Math.random()*200);
+    star.addComponent(UITransform).setContentSize(size,size);
+    star.setPosition(x*.74-drift,y);
+    star.angle=Math.random()*72;
+    star.setScale(0,0,1);
+    rain.addChild(star);
+    ui.applyUiIcon("rewardStar",star);
+    tween(star).bindNodeState(true).delay(Math.random()*1.12)
+      .to(.09+Math.random()*.08,{scale:Vec3.ONE})
+      .to(.72+Math.random()*.38,{position:new Vec3(x*.92-drift*.4,floor,0),angle:roll},{easing:"quadIn"})
+      .to(hop,{position:new Vec3(x*.96-drift*.22,floor+bounce,0),angle:roll+spin*23},{easing:"quadOut"})
+      .to(hop,{position:new Vec3(x*.98-drift*.09,floor,0),angle:roll+spin*42},{easing:"quadIn"})
+      .to(hop*.48,{position:new Vec3(x-drift*.04,floor+bounce*.23,0)},{easing:"quadOut"})
+      .to(hop*.48,{position:new Vec3(x,floor,0),angle:roll+spin*55},{easing:"quadIn"})
+      .call(()=>{
+        if(--remaining || !rain.isValid)return;
+        // Keep all the fallen stars together until the last bounce has settled.
+        tween(rain.getComponent(UIOpacity)!).bindNodeState(true)
+          .delay(.55).to(.35,{opacity:0}).call(()=>{
+            rain.removeFromParent();
+            rain.destroy();
+          }).start();
       }).start();
   }
 }
@@ -648,9 +674,17 @@ export function updateDailySignInClaimedState(
     body.addChild(replacement);
     replacement.setSiblingIndex(index);
     const shade = body.getChildByName("SignInShade");
-    if (shade && shade.active) playSignInRain(ui,shade);
-    else stampSignInCard(replacement);
+    if (shade && shade.active) {
+      // Retire the claimed focus card promptly so the panel can close during the rain.
+      const fade=shade.getComponent(UIOpacity)!;
+      Tween.stopAllByTarget(fade);
+      tween(fade).bindNodeState(true).delay(.45).to(.18,{opacity:0}).call(()=>{
+        shade.active=false;
+        shade.destroy();
+      }).start();
+    } else stampSignInCard(replacement);
   }
+  playSignInRain(ui);
 
   const summary = body
     .getChildByName("SignInSummary")
@@ -729,6 +763,8 @@ export function getAchievementProgress(
   let current = 0;
   let target = Math.max(1, definition.target || 1);
   switch (definition.progressKind) {
+    case "meals": current = gm.business.completed; break;
+    case "mealSeasons": current = gm.business.seasons.length; break;
     case "plants":
       current = LandSystem.getInstance().getTotalPlantCount();
       break;
@@ -914,9 +950,6 @@ export function drawAchievementList(ui: any, body: Node) {
   content.addComponent(UITransform).setContentSize(viewportW, contentH);
   viewport.addChild(content);
   const maxScrollOffset = Math.max(0, contentH - viewportH);
-  const focus = definitions.findIndex(a => a.id === ui.focusMedalId);
-  ui.focusMedalId = undefined;
-  if (focus >= 0) ui.achievementScrollOffset = focus * (cardH + gap);
   const restoredScrollOffset = Math.max(
     0,
     Math.min(ui.achievementScrollOffset || 0, maxScrollOffset),
@@ -1200,20 +1233,41 @@ export function showAchievementMedalWall(ui: any, body: Node) {
       const title = PLAYER_TITLES.find(item => item.achievementId === definition.id);
       const wearing = gm.equippedMedalId === definition.id;
       const state = unlocked ? "已收藏" : gm.achievements.indexOf(definition.id) >= 0 ? "待领取" : "未获得";
-      ui.dialogRoot.setSiblingIndex(ui.node.children.length - 1);
-      ui.showDialog(
-        wearing ? definition.title : `${definition.title}  ${state}`,
-        `获取条件：${definition.description}\n${title ? "关联称号加成：" + title.bonusText : "佩戴后展示在等级铭牌中"}`,
-        unlocked ? [
-          { text: "返回", skin: "neutral", cb: () => {} },
-          { text: wearing ? "卸下" : "佩戴", skin: "confirm", cb: () => {
+      if (!gridViewport.active) return;
+      gridViewport.active = false;
+      const detail = new Node("MedalDetail");
+      wall.addChild(detail);
+      const portrait = new Node("MedalPortrait");
+      portrait.addComponent(UITransform).setContentSize(92, 92);
+      portrait.setPosition(0, 85);
+      detail.addChild(portrait);
+      ui.applyUiIcon(!unlocked && definition.lockedIcon || definition.icon, portrait);
+      detail.addChild(ui.makeLabel(definition.title, 19, new Color(88,45,24), true, 0, 20, 254, 28));
+      detail.addChild(ui.makeLabel(wearing ? "佩戴中" : state, 14, unlocked ? quantityColor() : new Color(151,77,28), true, 0, -5, 238, 22));
+      detail.addChild(ui.makeLabel(definition.description, 14, new Color(88,45,24), true, 0, -38, 252, 42));
+      detail.addChild(ui.makeLabel(title ? "称号加成  " + title.bonusText : "佩戴后展示在等级铭牌中", 13, quantityColor(), true, 0, -78, 252, 34));
+      function action(text: string, x: number, equip = false) {
+        const hit = new Node("Medal_" + text);
+        hit.addComponent(UITransform).setContentSize(106,46);
+        hit.setPosition(x,-121);
+        detail.addChild(hit);
+        const art = new Node("Visual");
+        hit.addChild(art);
+        setTextButtonVisual(ui, art, equip ? "confirm" : "neutral", text, 106, 44, 15);
+        bindCatalogPressFeedback(hit, art);
+        hit.on(Node.EventType.TOUCH_END, (ev:any) => {
+          ev.propagationStopped = true;
+          if (gridViewport.active) return;
+          if (equip) {
             if (!gm.equipMedal(wearing ? "" : definition.id)) return;
             selectFrame(wearing ? null : frame);
-          } },
-        ] : [{ text: "知道了", skin: "confirm", cb: () => {} }],
-        true,
-        true,
-      );
+          }
+          detail.destroy();
+          gridViewport.active = true;
+        });
+      }
+      action("返回", unlocked ? -60 : 0);
+      if (unlocked) action(wearing ? "卸下" : "佩戴", 60, true);
     });
     gridContent.addChild(slotBackground);
 
@@ -1230,6 +1284,11 @@ export function showAchievementMedalWall(ui: any, body: Node) {
     gridContent.addChild(badge);
   });
 
+  let closing = false;
+  const origin = body.getChildByName("AchievementMedalWallEntry");
+  const home = () => origin?.isValid
+    ? overlay.getComponent(UITransform)!.convertToNodeSpaceAR(origin.worldPosition)
+    : new Vec3(0, -10, 0);
   const close = new Node("AchievementMedalWallClose");
   close.addComponent(UITransform).setContentSize(38, 38);
   close.setPosition(145, 184);
@@ -1238,20 +1297,15 @@ export function showAchievementMedalWall(ui: any, body: Node) {
   );
   close.addComponent(Button).node.on(Node.EventType.TOUCH_END, (event: any) => {
     event?.stopPropagation?.();
-    tween(close)
-      .to(0.06, { scale: new Vec3(0.86, 0.86, 1) }, { easing: "quadOut" })
-      .to(0.1, { scale: Vec3.ONE }, { easing: "backOut" })
-      .call(() => {
-        tween(wall)
-          .to(0.12, { scale: new Vec3(0.88, 0.88, 1) }, { easing: "quadIn" })
-          .call(() => overlay.destroy())
-          .start();
-      })
-      .start();
+    if (closing) return;
+    closing = true;
+    Tween.stopAllByTarget(wall);
+    tween(wall).bindNodeState(true)
+      .to(.36, {position: home(), scale: new Vec3(.14,.14,1)}, {easing:"cubicIn"})
+      .call(() => overlay.destroy()).start();
   });
   wall.addChild(close);
-  const origin = body.getChildByName("AchievementMedalWallEntry");
-  if (origin) wall.setPosition(overlay.getComponent(UITransform)!.convertToNodeSpaceAR(origin.worldPosition));
+  wall.setPosition(home());
   wall.setScale(.14, .14, 1);
   tween(wall).bindNodeState(true)
     .to(.36, { position: new Vec3(0, -10, 0), scale: Vec3.ONE }, { easing: "cubicOut" }).start();
@@ -1313,12 +1367,11 @@ export function drawAchievementCard(
     14,
     new Color(78, 41, 24),
     true,
-    -50,
+    -36,
     20,
-    122,
+    112,
     20,
   );
-  title.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
   title.addComponent(UIOpacity).opacity = unlocked ? 255 : 175;
   card.addChild(title);
   const desc = ui.makeLabel(
@@ -1326,27 +1379,27 @@ export function drawAchievementCard(
     11,
     new Color(126, 82, 48),
     false,
-    -50,
+    -36,
     1,
-    122,
+    112,
     17,
   );
-  desc.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
+  alignTaskText(title, 112, 20);
+  alignTaskText(desc, 112, 17);
   desc.addComponent(UIOpacity).opacity = unlocked ? 255 : 150;
   card.addChild(desc);
   const progress = getAchievementProgress(gm, definition, unlocked);
   const progressText = ui.makeLabel(
     `进度：${progress.current}/${progress.target}`,
     11,
-    new Color(99, 67, 43),
+    quantityColor(),
     true,
-    -50,
+    -36,
     -18,
-    122,
+    112,
     17,
   );
-  progressText.getComponent(Label)!.horizontalAlign =
-    Label.HorizontalAlign.LEFT;
+  alignTaskText(progressText, 112, 17);
   progressText.name = "AchievementProgress";
   progressText.addComponent(UIOpacity).opacity = unlocked ? 255 : 175;
   card.addChild(progressText);
@@ -1365,7 +1418,7 @@ export function drawAchievementCard(
   const rewardText = ui.makeLabel(
     `x${definition.reward.count}`,
     11,
-    new Color(80, 43, 25),
+    quantityColor(),
     true,
     44,
     -16,
@@ -1801,24 +1854,24 @@ function drawTaskCard(
     17,
     new Color(48, 25, 16),
     true,
-    -27,
+    -7,
     23,
-    178,
+    168,
     24,
   );
-  title.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
   card.addChild(title);
   const desc = ui.makeLabel(
-    task.desc,
+    task.desc.trim(),
     11,
     new Color(62, 36, 24),
     true,
-    -27,
+    -7,
     4,
-    190,
+    168,
     17,
   );
-  desc.getComponent(Label)!.horizontalAlign = Label.HorizontalAlign.LEFT;
+  alignTaskText(title, 168, 24);
+  alignTaskText(desc, 168, 17);
   card.addChild(desc);
 
   const progressY = -20;
@@ -1889,7 +1942,7 @@ export function drawTaskProgress(
   );
   // A sibling on the light card stays legible at both zero and full progress.
   const counter = ui.makeLabel(
-    countText, 13, new Color(71, 37, 18), true,
+    countText, 13, quantityColor(), true,
     right - countW / 2, y, countW, 19,
   );
   counter.name = "TaskProgressCount";
@@ -2131,7 +2184,7 @@ export function drawTaskRewardIcon(
     ui.makeLabel(
       count,
       10,
-      new Color(55, 30, 20),
+      quantityColor(),
       true,
       countX,
       -12,
@@ -2142,4 +2195,12 @@ export function drawTaskRewardIcon(
   item.addChild(
     ui.makeLabel(labelText, 10, new Color(55, 30, 20), true, 0, -28, 54, 14),
   );
+}
+
+function alignTaskText(node: Node, width: number, height: number) {
+  const label = node.getComponent(Label)!;
+  label.horizontalAlign = Label.HorizontalAlign.LEFT;
+  label.enableWrapText = false;
+  label.overflow = Label.Overflow.SHRINK;
+  node.getComponent(UITransform)!.setContentSize(width, height);
 }

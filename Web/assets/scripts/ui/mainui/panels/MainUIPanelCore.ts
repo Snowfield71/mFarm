@@ -1,3 +1,4 @@
+import { quantityColor } from "../shared/QuantityColor";
 /** Extracted from MainUIPanels.ts; preserves the original UI behavior. */
 import {
   Button,
@@ -16,7 +17,6 @@ import {
   tween,
   view,
 } from "cc";
-import { setTextButtonVisual } from "../../utils/UIWidgetFactory";
 import { renderOrderPanel } from "./MainUIOrderPanel";
 import { Design, GameValues } from "../../../config/GameConfig";
 import { GameManager } from "../../../core/GameManager";
@@ -60,12 +60,14 @@ import { showCatalogDiscoveries, bindCategoryTabPressFeedback, clearCatalogPanel
 
 
 export function showPanel(ui: any, name: PanelName) {
+  ui.dialogRoot?.getChildByName("BusinessFrame")?.emit("close-ledger");
   ui.closeSeedBubble();
   if (ui.panels[name]?.active) {
     closeActivePanel(ui, name);
     return;
   }
   const guideCraft = GameManager.getInstance().guideStep?.action === "craft";
+  if (name === "craft" && guideCraft && ui.deferRoom(0, () => showPanel(ui, name))) return;
   if (name === "craft" && !guideCraft) {
     if (ui.worldSwitching) return;
     for (const key of Object.keys(ui.panels)) {
@@ -102,6 +104,7 @@ export function showPanel(ui: any, name: PanelName) {
     ui.workshopIndex = 0;
     ui.selectedCraftRecipeId = "R001";
     ui.renderCraftPanel();
+    ui.panels.craft.getChildByName("Body")?.emit("workshop-enter");
   }
   if (name === "shop") {
     ui.renderShopPanel();
@@ -118,6 +121,7 @@ export function showPanel(ui: any, name: PanelName) {
     ui.renderDailySignInPanel();
   }
   if (name === "achievement") {
+    ui.achievementScrollOffset = 0;
     ui.renderAchievementPanel();
   }
   if (name === "title") {
@@ -527,19 +531,26 @@ export function drawInventoryGrid(
       itemLayer.addComponent(UITransform).setContentSize(cellW, cellH);
       cell.addChild(itemLayer);
       stackByLayer.set(itemLayer, slot);
-      const icon = ui.createItemIcon(slot.itemId, 37, true);
-      icon.setPosition(0, 15);
+      const item = getItem(slot.itemId);
+      const usable = !!(item?.bagAction || item?.useFromBag);
+      const icon = ui.createItemIcon(slot.itemId, usable ? 32 : 37, true);
+      icon.setPosition(0, usable ? 12 : 15);
       itemLayer.addChild(icon);
       const name: Node = ui.makeLabel(ui.itemName(slot.itemId), 10,
         new Color(91, 52, 26), true, 0, -8, 58, 14);
-      const action = getItem(slot.itemId)?.bagAction;
       const count: Node = ui.makeLabel(`x${slot.count}`, 10,
-        new Color(102, 60, 30), true, action ? -17 : 0, -25, action ? 24 : 52, 14);
+        quantityColor(), true, 0, -25, 52, 14);
       count.name = "BagCount";
-      if (action) {
-        const badge = new Node("BagAction");
-        badge.setPosition(12, -24);
-        setTextButtonVisual(ui, badge, "confirm", action, 34, 18, 10);
+      if (usable) {
+        const badge = new Node("BagUsable");
+        badge.addComponent(UITransform).setContentSize(15, 15);
+        badge.setPosition((cellW - 15) / 2, (cellH - 15) / 2);
+        fillRoundRect(badge, 15, 15, 7.5, new Color(54, 127, 69));
+        const hand = new Node("BagUseHand");
+        hand.addComponent(UITransform).setContentSize(14, 14);
+        hand.angle = 145;
+        ui.applyUiIcon("guidePastureHand", hand);
+        badge.addChild(hand);
         itemLayer.addChild(badge);
       }
       for (const caption of [name, count]) {

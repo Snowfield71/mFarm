@@ -1,0 +1,39 @@
+{
+  "task/icons": {
+    "task1": "icon_task_1.png",
+    "task2": "icon_task_2.png",
+    "task3": "icon_task_3.png",
+    "task4": "icon_task_4.png",
+    "task5": "icon_task_5.png",
+    "task6": "icon_task_6.png",
+    "task7": "icon_task_7.png",
+    "task8": "icon_task_8.png",
+    "task9": "icon_task_9.png",
+    "taskBranch": "icon_task_branch.png",
+    "taskDaily": "icon_task_daily.png",
+    "taskMain": "icon_task_main.png",
+    "taskSpecial": "icon_task_special.png"
+  },
+  "achievement/icons": {
+    "achievementCatalog20": "icon_achievement_catalog_20.png",
+    "achievementCatalogAll": "icon_achievement_catalog_all.png",
+    "achievementCraft50": "icon_achievement_craft_50.png",
+    "achievementDiamond50": "icon_achievement_diamond_50.png",
+    "achievementFirstCraft": "icon_achievement_first_craft.png",
+    "achievementFirstPlant": "icon_achievement_first_plant.png",
+    "achievementGold100": "icon_achievement_gold_100.png",
+    "achievementGold10000": "icon_achievement_gold_10000.png",
+    "achievementLevel10": "icon_achievement_level_10.png",
+    "achievementLevel20": "icon_achievement_level_20.png",
+    "achievementPasture50": "icon_achievement_pasture_50.png",
+    "achievementPastureFirst": "icon_achievement_pasture_first.png",
+    "achievementPlant50": "icon_achievement_plant_50.png",
+    "achievementRecipesAll": "icon_achievement_recipes_all.png"
+  },
+  "achievement/categories": {
+    "achievementCategoryCollection": "icon_achievement_category_collection.png",
+    "achievementCategoryCrafting": "icon_achievement_category_crafting.png",
+    "achievementCategoryGrowth": "icon_achievement_category_growth.png",
+    "achievementCategoryPlanting": "icon_achievement_category_planting.png"
+  }
+}

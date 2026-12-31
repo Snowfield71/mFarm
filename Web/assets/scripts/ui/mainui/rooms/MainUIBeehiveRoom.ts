@@ -1,3 +1,4 @@
+import { quantityColor } from "../shared/QuantityColor";
 import { Button, Color, Label, Mask, Node, ScrollView, Sprite, Tween, tween, UITransform, Vec3 } from "cc";
 import { GameManager } from "../../../core/GameManager";
 import { InventorySystem } from "../../../systems/InventorySystem";
@@ -209,7 +210,7 @@ function openCell(room: Hive, cell: Cell) {
           ui.toast("金币不足");
           return;
         }
-        if (!land.unlockBeehiveSlot(buildingId, slot.id)) gm.addGold(cost);
+        if (!land.unlockBeehiveSlot(buildingId, slot.id)) gm.addGold(cost,"扩建");
         refreshBeehiveRoom(room.dialog, true);
       } },
     ], true, true, true);
@@ -415,6 +416,7 @@ export function refreshBeehiveRoom(dialog: Node, immediate = false): boolean {
     f.key = key;
     fillRoundRect(f.button, FLOWER_CARD_W, FLOWER_CARD_H, 8, new Color(255, active ? 222 : 241, active ? 150 : 201));
     strokeRoundRect(f.button, FLOWER_CARD_W, FLOWER_CARD_H, 8, active ? new Color(173, 100, 42) : new Color(192, 151, 94), active ? 1.6 : 1);
+    f.count.color = quantityColor();
     f.count.string = room.ui.itemName(f.id) + " ×" + stock;
   });
   room.cells.forEach(c => {
