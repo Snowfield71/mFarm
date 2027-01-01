@@ -1,0 +1,10 @@
+**
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**/*.rs
+!migrations/
+!migrations/*.sql
+!assets/
+!assets/textures/
+!assets/textures/**/*.png

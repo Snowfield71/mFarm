@@ -1,0 +1,42 @@
+name: Server image smoke test
+on:
+  pull_request:
+    paths: ['Server/**', '.github/workflows/server-image.yml']
+  push:
+    branches: [main, 'ops/**', 'integration/**']
+    paths: ['Server/**', '.github/workflows/server-image.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build only Server and test with disposable MySQL
+        working-directory: Server
+        run: |
+          set -euo pipefail
+          docker compose version
+          export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          export MYSQL_PASSWORD="$(openssl rand -hex 24)"
+          export DATABASE_URL="mysql://farm:$MYSQL_PASSWORD@db:3306/moefarm"
+          export WX_APP_ID="wx$(openssl rand -hex 8)"
+          export WX_APP_SECRET="$(openssl rand -hex 16)"
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          docker compose -p smoke config --quiet
+          docker compose -p smoke build api
+          docker network create smoke_default
+          docker run -d --name db --network smoke_default -e MYSQL_ROOT_PASSWORD -e MYSQL_PASSWORD \
+            -e MYSQL_DATABASE=moefarm -e MYSQL_USER=farm mysql:8.4
+          for i in {1..60}; do
+            if docker exec db mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker run -d --name farm --network smoke_default --read-only -p 127.0.0.1:3000:3000 \
+            -e DATABASE_URL -e WX_APP_ID -e WX_APP_SECRET -e JWT_SECRET moefarm-server:local
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/api/health | grep -qx ok
+          curl -fsS http://127.0.0.1:3000/assets/textures/ui/common/tabs/three_sections.png \
+            | cmp - assets/textures/ui/common/tabs/three_sections.png
+          docker exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u farm moefarm -N -e "SHOW TABLES"' | grep -qx game_saves

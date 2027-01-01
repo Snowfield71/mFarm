@@ -1,0 +1,13 @@
+services:
+  api:
+    build: .
+    image: moefarm-server:${FARM_VERSION:-local}
+    restart: unless-stopped
+    read_only: true
+    ports:
+      - "127.0.0.1:${FARM_PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      WX_APP_ID: ${WX_APP_ID:?Set WX_APP_ID}
+      WX_APP_SECRET: ${WX_APP_SECRET:?Set WX_APP_SECRET}

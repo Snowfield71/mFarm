@@ -90,12 +90,12 @@ async fn get_wx_session(state: &AppState, code: &str) -> Result<WxSessionRespons
 
     let resp = reqwest::get(&url)
         .await
-        .map_err(|e| AppError::Internal(format!("微信接口请求失败: {}", e)))?;
+        .map_err(|e| AppError::Internal(format!("微信接口请求失败: {}", e.without_url())))?;
 
     let session: WxSessionResponse = resp
         .json()
         .await
-        .map_err(|e| AppError::Internal(format!("微信响应解析失败: {}", e)))?;
+        .map_err(|e| AppError::Internal(format!("微信响应解析失败: {}", e.without_url())))?;
 
     if let Some(err) = session.errcode {
         if err != 0 {

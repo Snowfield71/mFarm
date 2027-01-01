@@ -14,6 +14,22 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    pub fn validate_deployment(&self) -> anyhow::Result<()> {
+        let id = self.wx_app_id.as_bytes();
+        if id.len() != 18 || !id.starts_with(b"wx") || !id[2..].iter().all(u8::is_ascii_hexdigit) {
+            bail!("Invalid WX_APP_ID for deployment");
+        }
+        if self.wx_app_secret.trim().is_empty() || self.wx_app_secret == "your-wechat-app-secret" {
+            bail!("Set WX_APP_SECRET for deployment");
+        }
+        if self.jwt_secret.trim().len() < 32
+            || self.jwt_secret == "change-this-to-a-random-secret-key"
+        {
+            bail!("Replace JWT_SECRET with a random deployment secret");
+        }
+        Ok(())
+    }
+
     pub fn from_env() -> Self {
         Self {
             database_url: std::env::var("DATABASE_URL")
@@ -58,6 +74,27 @@ pub fn resolve_static_dir(static_dir: &str) -> anyhow::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn deployment_rejects_mock_login_and_example_secrets() {
+        let mut config = super::AppConfig {
+            database_url: String::new(),
+            server_host: String::new(),
+            server_port: 3000,
+            static_dir: String::new(),
+            wx_app_id: String::new(),
+            wx_app_secret: String::new(),
+            jwt_secret: "change-this-to-a-random-secret-key".into(),
+        };
+        assert!(config.validate_deployment().is_err());
+        config.wx_app_id = format!("wx{}", "1".repeat(16));
+        assert!(config.validate_deployment().is_err());
+        config.wx_app_secret = "test-only".into();
+        assert!(config.validate_deployment().is_err());
+        config.jwt_secret = "x".repeat(32);
+        assert!(config.validate_deployment().is_ok());
+        config.wx_app_secret = "your-wechat-app-secret".into();
+        assert!(config.validate_deployment().is_err());
+    }
     use super::resolve_static_dir;
 
     #[test]

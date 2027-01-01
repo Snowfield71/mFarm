@@ -30,6 +30,9 @@ async fn main() -> anyhow::Result<()> {
     // 加载环境变量
     dotenvy::dotenv().ok();
     let config = config::AppConfig::from_env();
+    if !cfg!(debug_assertions) || std::env::var("FARM_ENV").as_deref() == Ok("production") {
+        config.validate_deployment()?;
+    }
 
     // 初始化数据库
     let db = db::init_pool(&config.database_url).await?;
